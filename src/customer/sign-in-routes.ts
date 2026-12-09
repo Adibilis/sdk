@@ -22,7 +22,7 @@ export interface SignInPaths {
     /**
      * The page with the address form; it posts to the `login` handler. With `sent=1` it also shows the code form, which posts
      * `code` and `next` to the `code` handler, and keeps the address form for sending again; with `error=CODE_UNAVAILABLE` it
-     * shows no code form, only "use the link in the mail" and the address form.
+     * shows no code form, only "use the link in the mail or ask for a new mail" and the address form.
      */
     login: string;
     /** The page the mailed link ends on; it posts to the `session` handler. */

@@ -223,8 +223,9 @@ export async function exchangeLoginToken(client: AdibilisClient, token: string, 
  * digits, or an address that is no e-mail, throws a `ZodError` before any request. Call it from a **POST** your sign-in page sends.
  *
  * 401 `CUSTOMER_LOGIN_CODE_INVALID` for a wrong, expired or spent code, an unknown address, and for up to an hour also for the
- * right code after repeated misses (`customerRefusalOf`): say the code is wrong or no longer valid. The link in the mail still
- * works unless this was the mail's fifth wrong code (it spends the code and the link) or the mail has expired: offer a new mail.
+ * right code after repeated misses (`customerRefusalOf`): say the code is wrong or no longer valid. The link in the latest
+ * mail still works unless that mail's code or link was already used, this was its fifth wrong code (it spends the code and the
+ * link), or it has expired: offer a new mail.
  * 404 `CUSTOMER_SIGN_IN_DISABLED` once core's shop and resources modules are both off.
  * 429 `TOO_MANY_REQUESTS`: no code can be taken right now; send the customer to the link in the mail or offer a new mail
  * instead of retrying.
