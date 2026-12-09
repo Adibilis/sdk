@@ -82,6 +82,8 @@ describe('sign-in exports', () => {
         expect(typeof server.customerEmailFromCookies).toBe('function');
         expect(typeof server.expiredSignInCookies).toBe('function');
         expect(server.CUSTOMER_EMAIL_COOKIE).toBe('__Host-adbl_customer_email');
+        expect('profileOf' in server).toBe(false);
+        expect('percentDecoded' in server).toBe(false);
         const declarations = readFileSync(new URL('../dist/server.d.ts', import.meta.url), 'utf8');
         for (const type of ['SignInCookie', 'SignInPaths', 'SignInRoutes', 'SignInRoutesOptions']) {
             expect(declarations, type).toMatch(new RegExp(`\\b${type}\\b`));

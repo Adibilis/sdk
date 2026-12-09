@@ -177,7 +177,6 @@ export async function requestLoginLink(client: AdibilisClient, request: Customer
     await client.post<null>('/api/customer/login-link', payload, { headers });
 }
 
-/** Absent values are `null`, absent `fields` are `{}`. Shared by both exchanges and `CustomerClient.profile`; not exported from the package. */
 export function profileOf(response: CustomerProfileResponse): CustomerProfile {
     return {
         firstname: response.firstname ?? null,
