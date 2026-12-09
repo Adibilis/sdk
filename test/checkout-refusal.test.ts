@@ -43,6 +43,7 @@ describe('checkoutRefusalOf', () => {
         ['an unknown key', refusal(409, { SOMETHING_ELSE: [] })],
         ['a full class date on another status', refusal(400, { BOOKING_FULL: ['7', '2026-11-05T16:00:00Z'] })],
         ['a checkout conflict on another status', refusal(400, { CHECKOUT_CONFLICT: [] })],
+        ['an online course cart on another status', refusal(400, { ORDER_ONLINE_COURSE_CART: ['12'] })],
         ['a 429 without the key', refusal(429, { SOMETHING_ELSE: [] })],
         ['another status', refusal(500, { CHECKOUT_EXPIRED: [] })],
         ['a body without errorList', new AdibilisApiError(409, 'conflict', '/p')],

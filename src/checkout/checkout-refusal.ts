@@ -25,8 +25,8 @@ export type CheckoutRefusal =
      */
     | { code: BookingRefusalCode; productId: number | null; startAt: string | null }
     /**
-     * 409: the cart holds an online course next to something else, or is not a `DIGITAL` order; `productId` is the first online
-     * course in the cart, `null` when core's answer carried none. Send an online course alone, as a `DIGITAL` order.
+     * 409: the cart holds an online course next to a line that is not one, or is not a `DIGITAL` order; `productId` is the first
+     * online course in the cart, `null` when core's answer carried none. Send online courses in an order of their own, as `DIGITAL`.
      */
     | { code: 'ORDER_ONLINE_COURSE_CART'; productId: number | null }
     /** 409: the checkout lost a race for the last places of a crowded date; nothing was created. Let the buyer try again. */

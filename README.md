@@ -159,18 +159,23 @@ set in core under Settings › Shop › Checkout ("Customer fields asked at chec
 the technical names. A name core does not accept, a blank value or a value longer than the field allows
 is ignored, never a refused sale. The delivery person's `fields` are not read. At most 10 entries, a name
 up to 64 and a value up to 255 characters: beyond that core answers 400 (this SDK's model does not check
-the caps yet). The website owns any list of options and its translations and sends one agreed term per
-option (the English one, say), not the buyer's language's word. A later release reads the stored values
-back for a signed-in customer.
+the caps yet). Only the one-time checkout stores them (not the preview, not the subscription checkout),
+and never on the contact of an internal account. The website owns any list of options and its
+translations and sends one agreed term per option (the English one, say), not the buyer's language's
+word. A later release reads the stored values back for a signed-in customer.
 
 **Online courses (core ≥ v2.2.0).** An order holding an online course (`booking.place === 'ONLINE'`, see
-Shop catalog) must have the `fulfillmentType` `'DIGITAL'` and hold online courses only; the buyer's
-billing country then decides the VAT, and the price is the course's in the order's `currency`, as for
-any catalog line. An on-site course is ordered as before (`'ON_SITE'`, the studio's country decides).
-Any other cart is refused, by the preview and by the
-checkout, with 409 `ORDER_ONLINE_COURSE_CART`; `checkoutRefusalOf` reads it as `{ code, productId }`,
-`productId` being the first online course in the cart (`null` when core's answer carried none). Nothing
-was created: let the buyer check out the online course on its own.
+Shop catalog) must have the `fulfillmentType` `'DIGITAL'` and hold online courses only (one or several;
+any other line, a delivery line too, is refused). `fulfillmentType` is one of `'DELIVERY' | 'PICKUP' |
+'DIGITAL' | 'ON_SITE'`; an absent one counts as `'DELIVERY'` and is refused for a cart with an online
+course. The buyer's billing country then decides the VAT, so send `billingPerson.address.country`:
+without it core taxes the order as at home. The website chooses `order.currency` itself, as it does by
+delivery country for goods; the price is the course's in that currency, as for any catalog line. An
+on-site course is not checked: order it as you do today (`'ON_SITE'`: the studio's country decides the
+VAT). Any other cart is refused, by the preview and by the checkout, with 409
+`ORDER_ONLINE_COURSE_CART`; `checkoutRefusalOf` reads it as `{ code, productId }`, `productId` being the
+first online course in the cart (`null` when core's answer carried none). Nothing was created: let the
+buyer check out the online courses in an order of their own.
 
 ### Discounts: a code field, delivery lines, open prices
 
@@ -204,7 +209,7 @@ try {
     // SHOP_PRODUCT_NOT_FOUND → a catalog line's product is not listed any more; SHOP_PRODUCT_NOT_PRICED → refusal.productId has no price in refusal.currency;
     // SHOP_PRODUCT_PRICE_OUT_OF_RANGE → refusal.productId: the chosen open price is off the product's range or step;
     // ORDER_DELIVERY_LINE_WITH_PRODUCT → a delivery line also named a product (a bug in the cart builder)
-    // ORDER_ONLINE_COURSE_CART → refusal.productId: an online course not alone in the cart, or not a DIGITAL order (see "Online courses")
+    // ORDER_ONLINE_COURSE_CART → refusal.productId: a cart with an online course that is not online courses only, or not a DIGITAL order (see "Online courses")
     // TOO_MANY_REQUESTS → this visitor used up their budget: wait, do not loop
 }
 ```
@@ -938,7 +943,9 @@ own reasons (`ORDER_NOT_CANCELLABLE`). The studio is never held to the deadline.
 `NONE` is also what a live, uncancelled order answers, so this table applies once the order is
 cancelled (`orderStatus === 'CANCELLED'`).
 
-`cancellationCause` says who cancelled (`CancellationCause`), `cancelledAt` when.
+`cancellationCause` says who cancelled (`CancellationCause`): `'CUSTOMER'` (by the mailed link or in the portal),
+`'STUDIO'` (one order or a whole class date) or, since core v2.0.5, `'STRIPE_REFUND'` (nobody in core: the payment was
+refunded in full in Stripe and the order followed it). `cancelledAt` says when.
 
 **Refusals.** `orderCancellationRefusalOf(error)` reads them; `null` means rethrow.
 
@@ -1055,8 +1062,8 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
   tax, core's own otherwise. It used to be `0` unless automatic tax was on.
 - **Classes and appointments (core ≥ v1.9.35).** A bookable product carries `booking`:
   `{ type, durationMin, maxParticipants, highlights, room }` (`type` is `'CLASS'` or `'APPOINTMENT'`,
-  `room` is `{ id, name, address, directions }`, `address` and `directions` possibly `null`; missing for an online course,
-  see Course fields). Any other
+  `room` is `{ id, name, address, directions }`, `address` and `directions` possibly `null`; `null` (typed optional) for an
+  online course, see Course fields). Any other
   product has `booking: null` (core sends the `null`; api-types types the field optional), so test
   `product.booking != null`. Every product also carries `attributes`: for a class or appointment its text
   attributes as `{ name, value }` in the order the studio laid them out, `[]` for any other product.
@@ -1090,14 +1097,20 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
   Every `CustomerOrder` carries the order's `cancellableUntil`, the cancelling deadline core enforces (see "The deadline is
   core's" under Order cancellation).
 - **Course fields (core ≥ v2.2.0).** A product's `booking` also carries `place` (`'ON_SITE'` or `'ONLINE'`, typed
-  `BookingPlace`), and optionally `language` (the language the course is held in, `'DE' | 'FR' | 'IT' | 'EN'`), `subtitle`,
-  `audience` (who the course is for) and `trainerId` (see Trainers below). **`room` is optional now:** an online course has
-  none, so guard the read (`product.booking.room?.name`) or test `booking.place === 'ONLINE'` first. Core never sends a
-  website the call link of an online course; the buyer gets it in the confirmation mail of the paid order. An online course
-  is ordered on its own, as a `DIGITAL` order (see "Online courses" under Checkout). A course held on a single date lists
-  that date in `fetchBookingDates` like a weekly one does; nothing about a `BookingDate` changed.
-- **Trainers (core ≥ v2.2.0).** `fetchTrainers(core, { clientIp })` (server-only) lists the trainers the studio published,
-  by last name; `fetchTrainer(core, id, { clientIp })` reads one. A course names its trainer as `booking.trainerId`.
+  `BookingPlace`), and `language` (the language the course is held in, `'DE' | 'FR' | 'IT' | 'EN'`), `subtitle`,
+  `audience` (who the course is for) and `trainerId` (see Trainers below), each `null` when the course has none (core sends
+  the `null`; api-types types the fields optional), so test `!= null`. **`room` is `null` for an online course** (typed
+  optional): guard the read (`product.booking.room?.name`) or test `booking.place === 'ONLINE'` first. Core never sends a
+  website the call link of an online course. The booking confirmation mail that carries the call link to the buyer comes
+  with the core release after v2.2.0: do not sell online courses from a website before that release is deployed in the
+  core it talks to. Online courses are ordered as online courses only, in a `DIGITAL` order (see "Online courses" under
+  Checkout). A course held on a single date lists that date in `fetchBookingDates` like a weekly one does; nothing about a
+  `BookingDate` changed.
+- **Trainers (core ≥ v2.2.0).** `fetchTrainers(core, { clientIp })` (server-only) lists the published trainers, by last
+  name; `fetchTrainer(core, id, { clientIp })` reads one. A trainer is published while they are a member of core's Trainer
+  group and teach at least one course the website lists; when their last listed course is unlisted or deleted they leave
+  the list, `fetchTrainer` answers 404 `CONTACT_NOT_FOUND`, and so does their photo. A course names its trainer as
+  `booking.trainerId`.
 
   ```typescript
   import { headers } from 'next/headers';
@@ -1113,8 +1126,10 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
 
   A `Trainer` is `{ id, displayName, firstname, title, photoUrl, headline, about, location, cvHighlights, involvement,
   practiceName, practiceAddress, publicEmail, website, productIds, languages }`: everything but `id`, `displayName`,
-  `firstname`, `cvHighlights`, `involvement`, `productIds` and `languages` may be missing. `cvHighlights` is a list of
-  `TrainerEntry` (`{ title, description? }`), `involvement` a list of texts, `productIds` the listed courses the trainer
+  `firstname`, `cvHighlights`, `involvement`, `productIds` and `languages` may be `null` (typed optional): test `!= null`, as
+  the snippet does for `trainerId`. A `!== undefined` check type-checks and then lets the `null` through, and
+  `fetchTrainer(core, null)` rejects with a `ZodError`. `cvHighlights` is a list of `TrainerEntry` (`{ title, description }`,
+  `description` likewise `null` or a text), `involvement` a list of texts, `productIds` the listed courses the trainer
   gives, `languages` the languages they teach in. `photoUrl` is a path on core (`/api/public/media/trainer/{id}/{file}`),
   served without a key like a product image: compose the absolute URL with `shopImageUrl` on the server. Refusals: 404
   `CONTACT_NOT_FOUND` for an unknown or unpublished trainer (`fetchTrainer` only), 404 `SHOP_MODULE_DISABLED` while online
@@ -1578,19 +1593,26 @@ customer fields at checkout. Coming from 0.20.0, a shop can now:
 - list the published trainers with `fetchTrainers` and read one with `fetchTrainer`, exported as `Trainer` and `TrainerEntry`
   (see Shop catalog);
 - read a course's `place` (typed `BookingPlace`), `language`, `subtitle`, `audience` and `trainerId` on `booking`, and sell an
-  online course as a `DIGITAL` order on its own;
+  online course as a `DIGITAL` order of online courses only;
 - send the buyer's answers as `order.billingPerson.fields` (see "Customer fields" under Checkout);
 - read the new checkout refusal 409 `ORDER_ONLINE_COURSE_CART` with `checkoutRefusalOf` (`{ code, productId }`). A `switch` over
   `CheckoutRefusal['code']` that checks for exhaustiveness needs the new case.
 
 What an existing shop changes:
 
-- `booking.room` may be missing now (an online course has none): guard the read, or keep skipping products whose
+- `booking.room` is `null` (typed optional) for an online course: guard the read (`!= null`), or skip products whose
   `booking.place` is `'ONLINE'`.
-- A site that imports `Salutation` or `SalutationModel` from `@adbls/api-types` by its deep path itself uses the new path
-  `@adbls/api-types/types/core/relation/dto/enums/Salutation`; importing them from `@adbls/sdk` is unaffected.
+- `ShopProductBookingResponse.place` is a new required key: code that builds a booking itself (test fixtures, mocks,
+  stories) adds it.
+- `CancellationCause` has a third value, `'STRIPE_REFUND'` (the payment was refunded in full in Stripe and the order
+  followed it): give it a text wherever the site words the cause, and a `switch` that checks for exhaustiveness needs the case.
+- Every model's deep path moved in `@adbls/api-types` 2.x, from `types/dto/…` to `types/<module>/…`. A site that imports
+  `Salutation` or `SalutationModel` by its deep path itself, for example, now uses
+  `@adbls/api-types/types/core/relation/dto/enums/Salutation`. Import types from `@adbls/sdk`, or from the `@adbls/api-types`
+  barrel (on the server only: the barrel carries every zod model), and a move never reaches you.
 
-Nothing else changes for an existing caller.
+The other types this SDK re-exports gained only optional fields (`fields` on the checkout persons, `segment` on
+`WebsiteResourceGroupResponse`).
 
 **0.20.0 kept `@adbls/api-types` ^1.9.35 / core v1.9.35 or later** and was a breaking release: it removed the cancelled-dates API that 0.19.0
 deprecated, together with core's `GET /api/shop/booking/cancelled`. `fetchCancelledBookings`, `isBookingCancelled` and the
@@ -1706,7 +1728,7 @@ write-up: `2026-08-24-website-blast-radius-inventory.md`.
 | `GET /api/customer/order/{id}` | one order of the signed-in customer's (`getOrder`); 404 `ORDER_NOT_FOUND` for another customer's |
 | `POST /api/customer/order/{id}/cancel` | the customer cancels and refunds an order (`cancelOrder`); the same 409 refusals as by link |
 | `GET /api/shop/booking/dates` | the dates of a listed class or appointment, or of all of them (`fetchBookingDates`); 404 `SHOP_PRODUCT_NOT_FOUND` for an unlisted or not bookable product, 404 while the `shop` module is disabled; 429; `Cache-Control: private, max-age=60` |
-| `GET /api/shop/trainer` | the trainers the studio published, by last name (`fetchTrainers`); 404 `SHOP_MODULE_DISABLED` while online booking is off, 403 `SATELLITES_DISABLED`; 429 beyond 60 per visitor (`X-Shop-Client-Ip`) or 1200 per shop server a minute; `Cache-Control: private, max-age=60` |
+| `GET /api/shop/trainer` | the published trainers (members of the Trainer group who teach a listed course), by last name (`fetchTrainers`); 404 `SHOP_MODULE_DISABLED` while online booking is off, 403 `SATELLITES_DISABLED`; 429 beyond 60 per visitor (`X-Shop-Client-Ip`) or 1200 per shop server a minute; `Cache-Control: private, max-age=60` |
 | `GET /api/shop/trainer/{id}` | one published trainer (`fetchTrainer`); 404 `CONTACT_NOT_FOUND` for an unknown or unpublished one; otherwise as the list |
 | `POST /api/sales/order/ingest/stripe` | the legacy ingest path, deprecated in favour of checkout |
 | `GET /api/property/published` | one page of the properties with a live `OWN_WEBSITE` listing |
