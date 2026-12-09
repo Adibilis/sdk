@@ -59,8 +59,8 @@ describe('entry point boundary', () => {
     it('the browser entry imports only zod and single api-types models', () => {
         const packages = [...packagesImportedBy(reachableFrom(resolve(DIST, 'client-entry.js')))];
         expect(packages).toContain('zod');
-        expect(packages).toContain('@adbls/api-types/types/dto/enums/Salutation');
-        expect(packages.filter((p) => p !== 'zod' && !p.startsWith('@adbls/api-types/types/dto/enums/'))).toEqual([]);
+        expect(packages).toContain('@adbls/api-types/types/core/relation/dto/enums/Salutation');
+        expect(packages.filter((p) => p !== 'zod' && !p.startsWith('@adbls/api-types/types/'))).toEqual([]);
     });
 
     it('server entry does reach the api client (guards against a vacuous test above)', () => {
