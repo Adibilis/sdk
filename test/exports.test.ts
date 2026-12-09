@@ -141,5 +141,6 @@ describe('product booking exports', () => {
         expect(entry).toMatch(/ShopProductBookingResponse/);
         expect(entry).toMatch(/ShopProductAttributeResponse/);
         expect(entry).toMatch(/ShopRoomResponse/);
+        expect(entry).toMatch(/BookingPlace/);
     });
 });

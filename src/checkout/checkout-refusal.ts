@@ -24,6 +24,11 @@ export type CheckoutRefusal =
      * `BOOKING_FULL`: fewer places are left than the line asks for.
      */
     | { code: BookingRefusalCode; productId: number | null; startAt: string | null }
+    /**
+     * 409: the cart holds an online course next to something else, or is not a `DIGITAL` order; `productId` is the first online
+     * course in the cart, `null` when core's answer carried none. Send an online course alone, as a `DIGITAL` order.
+     */
+    | { code: 'ORDER_ONLINE_COURSE_CART'; productId: number | null }
     /** 409: the checkout lost a race for the last places of a crowded date; nothing was created. Let the buyer try again. */
     | { code: 'CHECKOUT_CONFLICT' }
     /** 400: a catalog line's open price is outside the product's range or step. Show the product's own limits and ask again. */
@@ -71,6 +76,8 @@ export function checkoutRefusalOf(error: unknown): CheckoutRefusal | null {
                 return { code, productId: productIdOf(date[0]), startAt: typeof date[1] === 'string' && date[1] !== '' ? date[1] : null };
             }
         }
+        const onlineCourse = errorList['ORDER_ONLINE_COURSE_CART'];
+        if (Array.isArray(onlineCourse)) return { code: 'ORDER_ONLINE_COURSE_CART', productId: productIdOf(onlineCourse[0]) };
         return 'CHECKOUT_CONFLICT' in errorList ? { code: 'CHECKOUT_CONFLICT' } : null;
     }
     if (error.status !== 400) return null;

@@ -59,6 +59,7 @@ export { fetchTrainer, fetchTrainers } from './shop/trainer-client.js';
 export type { Trainer, TrainerEntry } from './shop/trainer-client.js';
 export { fetchShopProduct, fetchShopProducts } from './shop/product-client.js';
 export type {
+    BookingPlace,
     ProductPriceResponse,
     ShopProductAttributeResponse,
     ShopProductBookingResponse,

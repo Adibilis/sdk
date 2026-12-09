@@ -53,6 +53,26 @@ describe('fetchShopProducts', () => {
         expect(read?.attributes).toEqual(attributes);
     });
 
+    it('passes the course fields of an online and an on-site course through untouched', async () => {
+        const online = {
+            type: 'CLASS',
+            place: 'ONLINE',
+            language: 'DE',
+            subtitle: 'Live via video call',
+            audience: 'Dentists',
+            trainerId: 4,
+        } as const satisfies ShopProductBookingResponse;
+        const onSite = { type: 'CLASS', place: 'ON_SITE', trainerId: 4, room: { id: 2, name: 'Studio 1' } } as const satisfies ShopProductBookingResponse;
+        const { client } = clientRespondingWith(200, [
+            { ...product, booking: online },
+            { ...product, booking: onSite },
+        ]);
+        const [first, second] = await fetchShopProducts(client);
+        expect(first?.booking).toEqual(online);
+        expect(first?.booking?.room).toBeUndefined();
+        expect(second?.booking).toEqual(onSite);
+    });
+
     it('passes the availability core reports through untouched', async () => {
         const { client } = clientRespondingWith(200, [{ ...product, available: false }]);
         expect((await fetchShopProducts(client))[0]?.available).toBe(false);

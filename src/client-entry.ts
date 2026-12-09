@@ -24,6 +24,7 @@ export type { VatNote } from './shop/product-image.js';
 export { isValidOpenPrice, openPriceDiscount, openPriceSteps, shopPriceView } from './shop/price-view.js';
 export type { OpenPriceDiscount, OpenPriceRange, ShopPriceDiscountInput, ShopPriceInput, ShopPriceView } from './shop/price-view.js';
 export type {
+    BookingPlace,
     ProductPriceResponse,
     ShopProductAttributeResponse,
     ShopProductBookingResponse,
