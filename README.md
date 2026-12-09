@@ -1109,7 +1109,7 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
 - **Trainers (core ≥ v2.2.0).** `fetchTrainers(core, { clientIp })` (server-only) lists the published trainers, by last
   name; `fetchTrainer(core, id, { clientIp })` reads one. A trainer is published while they are a member of core's Trainer
   group and teach at least one course the website lists; when their last listed course is unlisted or deleted they leave
-  the list, `fetchTrainer` answers 404 `CONTACT_NOT_FOUND`, and so does their photo. A course names its trainer as
+  the list, `fetchTrainer` answers 404 `CONTACT_NOT_FOUND`, and their photo answers 404 too. A course names its trainer as
   `booking.trainerId`.
 
   ```typescript
