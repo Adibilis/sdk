@@ -156,9 +156,10 @@ export function expiredSignInCookies(): SignInCookie[] {
 }
 
 /**
- * Asks core to mail the customer a one-time sign-in link to `returnUrl?token=…`, valid 15 minutes. Core answers **202** for every
- * address — a customer's, a stranger's, a staff member's — so the page always says "check your inbox" and never reveals who is
- * a customer. Only a customer with a paid order or subscription gets a mail; a new link replaces the unused older ones.
+ * Asks core to mail the customer a one-time sign-in link to `returnUrl?token=…` and, from a core with the sign-in code on, a
+ * 6-digit code (`exchangeLoginCode`), both valid 15 minutes. Core answers **202** for every address — a customer's, a
+ * stranger's, a staff member's — so the page always says "check your inbox" and never reveals who is a customer. Only a customer
+ * with a paid order or subscription gets a mail; a new link replaces the unused older ones.
  *
  * Refused: 400 `SHOP_ORIGIN_NOT_ALLOWED` (`returnUrl` outside core's allowed shop origins — a setup error), 429 beyond 5 links per
  * visitor a minute (or 120 per shop server; 5 an hour per address are dropped silently), 404 `SHOP_MODULE_DISABLED`. With the
@@ -222,10 +223,11 @@ export async function exchangeLoginToken(client: AdibilisClient, token: string, 
  * digits, or an address that is no e-mail, throws a `ZodError` before any request. Call it from a **POST** your sign-in page sends.
  *
  * 401 `CUSTOMER_LOGIN_CODE_INVALID` for a wrong, expired or spent code, an unknown address, and for up to an hour also for the
- * right code after repeated misses (`customerRefusalOf`): say the code is wrong or no longer valid; the link in the mail still
- * works. The fifth miss spends the code and the link: offer a new mail.
+ * right code after repeated misses (`customerRefusalOf`): say the code is wrong or no longer valid. The link in the mail still
+ * works unless this was the mail's fifth wrong code (it spends the code and the link) or the mail has expired: offer a new mail.
  * 404 `CUSTOMER_SIGN_IN_DISABLED` once core's shop and resources modules are both off.
- * 429 `TOO_MANY_REQUESTS`: no code can be taken right now; send the customer to the link in the mail instead of retrying.
+ * 429 `TOO_MANY_REQUESTS`: no code can be taken right now; send the customer to the link in the mail or offer a new mail
+ * instead of retrying.
  */
 export async function exchangeLoginCode(client: AdibilisClient, request: { email: string; code: string }, options: ShopCallOptions): Promise<CustomerSignIn> {
     const headers = shopCallHeaders(options);

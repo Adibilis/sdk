@@ -68,7 +68,8 @@ export interface SignInRoutes {
      * POST: the code form. Spends the mailed code for the address the `login` handler parked in a cookie. Back on the login page,
      * `CUSTOMER_LOGIN_CODE_INVALID` with `sent=1` shows the code form again with "the code is wrong or no longer valid: use the link
      * in the latest mail or ask for a new mail" (without `sent=1` the address form only); `CODE_UNAVAILABLE` clears the parked address,
-     * so the page shows no code form, only "no code can be taken right now: use the link in the mail" and the address form.
+     * so the page shows no code form, only "no code can be taken right now: use the link in the mail or ask for a new mail" and the
+     * address form.
      */
     code: (request: Request) => Promise<Response>;
     /** POST: ends the session in core and in the browser. */

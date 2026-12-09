@@ -29,7 +29,7 @@ export type CustomerRefusal =
     | { code: 'CUSTOMER_SESSION_INVALID' }
     /** 401: the mailed link was used, expired, replaced by a newer one or never existed. Offer a new link. */
     | { code: 'CUSTOMER_LOGIN_TOKEN_INVALID' }
-    /** 401: the mailed code is wrong, expired or spent, the address is unknown, or core holds the right code back after repeated misses. The link in the mail still works. */
+    /** 401: the mailed code is wrong, expired or spent, the address is unknown, or core holds the right code back after repeated misses. The link in the mail still works unless this was the mail's fifth wrong code or the mail has expired: offer a new mail. */
     | { code: 'CUSTOMER_LOGIN_CODE_INVALID' }
     /** 404: core's shop module is off — the portal is closed. */
     | { code: 'SHOP_MODULE_DISABLED' }
