@@ -526,12 +526,13 @@ a subscription started now — the `firstDeliveryAt` core will answer.
 ## Customer portal
 
 Customers manage their subscriptions on the shop's own account pages, signed in by a link core
-mails them: no password, no account to create. The shop's server keeps the session in a cookie and
+mails them, or by the 6-digit code in the same mail: no password, no account to create. The shop's server keeps the session in a cookie and
 calls core for the customer. Needs a core release with the customer session and the portal.
 
 ### Sign-in routes
 
-`signInRoutes` is the whole email-link sign-in as five route handlers (since 0.16.0). A Next satellite
+`signInRoutes` is the whole e-mail sign-in, by link or by code, as six route handlers (since 0.16.0; the
+`code` handler since 0.22.0). A Next satellite
 creates them once and exports each from its route file:
 
 ```typescript
@@ -551,6 +552,8 @@ export const POST = signIn.login;
 export const GET = signIn.callback;
 // app/api/account/session/route.ts
 export const POST = signIn.session;
+// app/api/account/code/route.ts
+export const POST = signIn.code;
 // app/api/account/logout/route.ts
 export const POST = signIn.logout;
 // app/api/account/expired/route.ts
@@ -571,22 +574,39 @@ The handlers are plain functions, so they work unbound. The options:
 | `log` | `console.error` | receives every message the handlers write; none carries an address or a token |
 
 `paths` defaults: `login` `/account/login`, `continue` `/account/continue`, `callback` `/account/callback`,
-`session` `/api/account/session` (also the handoff cookie's `Path`), `signedIn` `/account`, `signedOut`
-`/account/logout`.
+`session` `/api/account/session` (also the handoff cookie's `Path`), `code` `/api/account/code` (also the
+pending address cookie's `Path`), `signedIn` `/account`, `signedOut` `/account/logout`.
 
 | Handler | Does |
 |---|---|
-| `login` (POST) | form `email`, `next`, `language`: asks core for a link to `<public origin><callback>?next=…` and redirects to `login?sent=1`, or to `login?error=…` |
+| `login` (POST) | form `email`, `next`, `language`: asks core for the mail with a link to `<public origin><callback>?next=…` and the code, parks the address in the `adbl_login_email` cookie and redirects to `login?sent=1`, or to `login?error=…` |
 | `callback` (GET) | parks a well-formed `token` in the `adbl_login` cookie and redirects to `continue`; calls nothing in core, answers `Referrer-Policy: no-referrer` |
-| `session` (POST) | spends the parked token, sets `__Host-adbl_customer` and `__Host-adbl_customer_email` (same expiry), deletes the handoff cookie and redirects to `next`, else `signedIn` |
-| `logout` (POST) | ends the session in core (a failure is logged and ignored), expires both cookies, redirects to `signedOut` |
+| `session` (POST) | spends the parked token, sets `__Host-adbl_customer` and `__Host-adbl_customer_email` (same expiry), deletes the handoff and pending address cookies and redirects to `next`, else `signedIn` |
+| `code` (POST) | form `code`, `next`: spends the code for the parked address, sets the same two cookies, deletes the handoff and pending address cookies and redirects to `next`, else `signedIn`; on a refusal back to `login?sent=1&error=…` |
+| `logout` (POST) | ends the session in core (a failure is logged and ignored), expires both cookies and the pending address cookie, redirects to `signedOut` |
 | `expired` (GET) | expires both cookies and redirects to `login?error=CUSTOMER_SESSION_INVALID`; calls nothing in core |
 
 **The pages the site renders.**
 
 - **Login** (`paths.login`): a form that POSTs to the `login` route with `email`, and optionally a hidden
   `next` (the page's own `next` search parameter, passed on) and a hidden `language`. `sent=1` means
-  "check your inbox", whatever the address: core answers the same for every one.
+  "check your inbox", whatever the address: core answers the same for every one. In that state the page
+  shows two forms:
+  - the code form, which POSTs to the `code` route with `code` and the hidden `next`: one field of
+    `LOGIN_CODE_LENGTH` digits (from `@adbls/sdk`) with `inputMode="numeric"` and
+    `autoComplete="one-time-code"`, so phones offer the code from the mail;
+  - the address form again, so the visitor can send a new mail (to a mistyped address, or after the
+    code ran out).
+
+  A visitor who mistypes is never stuck: the link in the mail works whatever happened to the code.
+  ```tsx
+  <form method="post" action="/api/account/code">
+      <input name="code" inputMode="numeric" autoComplete="one-time-code"
+             minLength={LOGIN_CODE_LENGTH} maxLength={LOGIN_CODE_LENGTH} required />
+      {next && <input type="hidden" name="next" value={next} />}
+      <button>Sign in</button>
+  </form>
+  ```
 - **Continue** (`paths.continue`): a form that POSTs to `paths.session` with the hidden `next`, sent as
   soon as the page loads or on a click. On `error` it shows the notice and the button to try again: the
   parked token survives an outage, so the retry spends the same link.
@@ -605,10 +625,12 @@ which answers one of the `SIGN_IN_NOTICES` or `null`:
 | `TOO_MANY_REQUESTS` | login, continue | too many attempts: wait a minute |
 | `CUSTOMER_LOGIN_TOKEN_INVALID` | login (after the link or the continue page) | the link was used or has expired, with the form for a new one |
 | `CUSTOMER_SESSION_INVALID` | login (after `expired`) | the session ended: sign in again |
-| `SIGN_IN_UNAVAILABLE` | login, continue | sign-in is unavailable right now (the cause is in the log) |
+| `SIGN_IN_UNAVAILABLE` | login (also with `sent=1`, after the code route), continue | sign-in is unavailable right now (the cause is in the log) |
+| `CUSTOMER_LOGIN_CODE_INVALID` | login (after the code route; with `sent=1` the code form again, without it the address form only) | the code is wrong or no longer valid: use the link in the latest mail or ask for a new mail |
+| `CODE_UNAVAILABLE` | login (after the code route, with `sent=1`) | no code can be taken right now: use the link in the mail |
 
 **"Signed in as".** `customerEmailFromCookies(await cookies())` answers the signed-in address from
-`__Host-adbl_customer_email`, or `null` without a well-formed session cookie. Show it on every account
+`__Host-adbl_customer_email` (set by the `session` and the `code` route alike), or `null` without a well-formed session cookie. Show it on every account
 page: a customer lured into someone else's account by that person's own link then sees whose account it
 is. It is for display only and never authenticates anything.
 
@@ -629,9 +651,27 @@ dead link: it answers `SIGN_IN_UNAVAILABLE` and logs "check the WEBSITE key". Th
 routes expire the cookies only when `Sec-Fetch-Site` is absent, `same-origin` or `none`, so another site
 cannot sign a visitor out.
 
+**The code.** The address the code belongs to never goes into a URL: the `login` route parks it in
+`adbl_login_email` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path` = the `code` route, 15 minutes, the
+code's own lifetime), and the `code` route reads it from there. A POST to the `code` route from another
+site (`Sec-Fetch-Site` other than `same-origin` or `none`) is ignored: it goes back to `login?sent=1`
+without calling core. Without a parked address (it expired, or the browser dropped it) the route answers
+`login?error=CUSTOMER_LOGIN_CODE_INVALID` without `sent`, so the page shows the address form. Spaces in the
+code are removed (` 042 117 ` is `042117`); anything that is then not six digits answers
+`CUSTOMER_LOGIN_CODE_INVALID` without a call to core. The cookie is cleared by a sign-in by link or by code,
+by the `logout` route, by a missing or malformed parked address, and when core answers 429 (`CODE_UNAVAILABLE`).
+
+What core holds the code to: code and link belong to one mail and are valid 15 minutes; using one spends
+the other, and a new mail voids the earlier one. Each mail takes five tries: the fifth wrong code spends
+code and link, so the visitor asks for a new mail. An address (or a customer) with ten wrong codes in an
+hour answers `CUSTOMER_LOGIN_CODE_INVALID` for up to an hour, the right code included, exactly like a wrong
+one. A visitor with ten wrong codes in 15 minutes, or a site whose server sent 300, gets 429, and so does a
+visitor past the ordinary sign-in budget: the route answers `CODE_UNAVAILABLE`. No code limit ever touches
+the link in the mail.
+
 **The building blocks.** A site that is not on Next, or needs its own flow, builds the same thing from
-`requestLoginLink`, `exchangeLoginToken`, `expiredCustomerSessionCookie`, `expiredSignInCookies` and
-`CUSTOMER_EMAIL_COOKIE`; the rules below are the ones the routes follow.
+`requestLoginLink`, `exchangeLoginToken`, `exchangeLoginCode`, `expiredCustomerSessionCookie`,
+`expiredSignInCookies` and `CUSTOMER_EMAIL_COOKIE`; the rules below are the ones the routes follow.
 
 ```typescript
 // server side — route handlers and server components only
@@ -690,6 +730,77 @@ try {
     for (const cleared of expiredSignInCookies()) response.cookies.set(cleared.name, cleared.value, cleared.options);
 }
 ```
+
+**Signing in inside a page.** A checkout or booking form can sign the customer in without leaving the
+page: one server action asks for the mail, a second one takes the code. `requestLoginLink` mails the code
+next to the link, so there is no separate request for it; point `returnUrl` at the site's `callback` route
+with `next` = the current page, so the link in the same mail brings the customer back as well, and pass
+the site's `purpose`. `exchangeLoginCode(core, { email, code }, visitor)` answers the same `CustomerSignIn`
+as `exchangeLoginToken`: set both `signIn.cookie` and `signIn.emailCookie`, as the routes do. The address
+stays in the form's state and the actions' arguments, never in a URL.
+
+```typescript
+// app/checkout/sign-in-actions.ts
+'use server';
+import { cookies, headers } from 'next/headers';
+import { LOGIN_CODE_LENGTH, clientIpOf, customerRefusalOf, exchangeLoginCode, requestLoginLink } from '@adbls/sdk/server';
+import type { CustomerProfile } from '@adbls/sdk/server';
+
+// 1. "Send me a code". Answer "check your inbox" whatever the address: core answers 202 for every one.
+export async function sendSignInMail(email: string, page: string): Promise<void> {
+    await requestLoginLink(core, {
+        email,
+        returnUrl: `https://shop.example/account/callback?next=${encodeURIComponent(page)}`, // the link comes back to this page
+        shopName: 'Oh! Blumen',
+        // purpose: 'RESOURCES' on a resources site
+    }, { clientIp: clientIpOf(await headers()) });
+}
+
+// 2. The code field. Answer the form's prefill, never the CustomerSignIn: it carries the session.
+export async function signInWithCode(email: string, code: string): Promise<CustomerProfile | 'CODE_INVALID' | 'USE_THE_LINK'> {
+    if (code.replace(/\s/g, '').length !== LOGIN_CODE_LENGTH) return 'CODE_INVALID'; // any other malformed input: a ZodError, nothing sent
+    try {
+        const signIn = await exchangeLoginCode(core, { email, code }, { clientIp: clientIpOf(await headers()) });
+        const jar = await cookies();
+        jar.set(signIn.cookie.name, signIn.cookie.value, signIn.cookie.options);
+        jar.set(signIn.emailCookie.name, signIn.emailCookie.value, signIn.emailCookie.options);
+        return signIn.customer;
+    } catch (error) {
+        switch (customerRefusalOf(error)?.code) {
+            case 'CUSTOMER_LOGIN_CODE_INVALID':
+                return 'CODE_INVALID';   // "the code is wrong or no longer valid: use the link in the latest mail or ask for a new mail"
+            case 'TOO_MANY_REQUESTS':
+                return 'USE_THE_LINK';   // "no code can be taken right now: use the link in the mail"
+            default:
+                throw error;
+        }
+    }
+}
+```
+
+**The customer's own details.** `customer.profile()` (`GET /api/customer/session`) answers the signed-in
+customer as a `CustomerProfile`, the same shape `exchangeLoginToken` and `exchangeLoginCode` answer as
+`signIn.customer`: `firstname`, `lastname`, `email`, `salutation`, `country` (two upper-case letters) and
+`fields`, the customer fields the shop asks at checkout by technical name (see "Customer fields" under
+Checkout). What the customer has not got is `null`; `fields` is always an object, `{}` when the shop asks
+none, the shop module is off or the account is an internal one, and a blank value is left out. Prefill the
+checkout form from it, right after the code or on a later visit:
+
+```typescript
+// right after the code: signIn.customer; on a later visit:
+const profile = await customerFromCookies(core, await cookies(), visitor)?.profile();
+const prefill = profile && {
+    salutation: profile.salutation ?? undefined,  // the Anrede stays required: leave it empty, never guess
+    firstname: profile.firstname ?? '',
+    lastname: profile.lastname ?? '',
+    email: profile.email,
+    country: profile.country ?? undefined,
+    fields: profile.fields,                       // e.g. fields.dateOfBirth, by the technical names your form uses
+};
+```
+
+`profile()` answers 401 `CUSTOMER_SESSION_INVALID` for a dead session (clear the cookie, sign in again),
+404 `CUSTOMER_SIGN_IN_DISABLED` and 429 beyond 60 reads per visitor a minute.
 
 **A customer's own discount.** `CustomerSubscription` and `CustomerSubscriptionDetail` carry
 `discount` (`CustomerSubscriptionDiscount | null`): `name`, `percent` or `amountOff` with `currency`,
@@ -832,12 +943,12 @@ route never passes anything else on under the shop's origin.
 
 **What core holds you to:**
 
-- **`clientIp` on every call.** `requestLoginLink`, `exchangeLoginToken` and `customerFromCookies`
-  all take the visitor's address, with the checkout's rule: an IPv4 or IPv6 literal, IPv4-mapped
+- **`clientIp` on every call.** `requestLoginLink`, `exchangeLoginToken`, `exchangeLoginCode` and
+  `customerFromCookies` all take the visitor's address, with the checkout's rule: an IPv4 or IPv6 literal, IPv4-mapped
   addresses sent as IPv4. Core throttles per visitor with it; a missing or malformed one rejects
   locally before anything is sent.
 - **Budgets.** Per visitor a minute: 60 reads, 10 changes, 10 invoice PDFs, 5 card calls, 5 sign-in links, 30
-  sign-ins and logouts together; 10 SetupIntents per customer an hour; 5 sign-in mails per address
+  sign-ins (by link or code) and logouts together, 60 profile reads; 10 wrong codes per visitor in 15 minutes; 10 SetupIntents per customer an hour; 5 sign-in mails per address
   an hour (further requests still answer 202, nothing is sent). Every change answers the
   subscription as it is now — render that instead of reading it again.
 - **No retries.** The SDK retries no portal call, not even a 429 or a timeout: a change may have
@@ -1482,7 +1593,7 @@ const html = rewriteResourceBody(resource.body ?? '', assets);        // render 
 **Signing in is the portal's "Sign-in routes" with a purpose.** Any contact can receive a resources link:
 no purchase is needed. Staff and unknown addresses get the same 202 and no mail. The site's origin must
 be one of core's `RESOURCES_ALLOWED_ORIGINS`. Everything else is the portal's flow unchanged, so read
-"Sign-in routes" above for the five route files, the pages and the notices: the `session` route sets the
+"Sign-in routes" above for the six route files, the pages and the notices: the `session` and `code` routes set the
 same `__Host-adbl_customer` cookie, `customerSessionFromCookies` reads it, and the `logout` route signs
 out. A locked resource's page sends the visitor to the login page with `?next=/resource/12`, and
 `acceptsReturnPath` decides which paths may come back.
@@ -1500,7 +1611,7 @@ export const signIn = signInRoutes({
 The routes' log names a refused origin (`add https://resources.example to core's RESOURCES_ALLOWED_ORIGINS`).
 `requestLoginLink` refuses a `RESOURCES` link with 400 `RESOURCES_ORIGIN_NOT_ALLOWED` (the origin is not
 in core's list: a setup error) and 404 `RESOURCES_MODULE_DISABLED`. Once the shop and resources modules
-are both off, `exchangeLoginToken` and `logout` answer 404 `CUSTOMER_SIGN_IN_DISABLED`; clear the cookie
+are both off, `exchangeLoginToken`, `exchangeLoginCode`, `profile()` and `logout` answer 404 `CUSTOMER_SIGN_IN_DISABLED`; clear the cookie
 anyway. `customerRefusalOf` reads all three.
 
 **What core holds you to:**
@@ -1586,9 +1697,29 @@ The SDK carries **its own semver** — it is not pinned to the core release tag.
 release tag: `@adbls/api-types@1.4.7` is exactly the API of core `v1.4.7`. It is public too,
 and you can depend on it directly when you build beyond what the SDK wraps.
 
-The dependency range here is the statement of *which core releases this SDK speaks to*: **0.21.0 requires
-`@adbls/api-types` ^2.2.0 / core v2.2.0 or later**, the first core release with the trainer reads, the course fields and the
-customer fields at checkout. Coming from 0.20.0, a shop can now:
+The dependency range here is the statement of *which core releases this SDK speaks to*: **0.22.0 requires
+`@adbls/api-types` ^CORE_RELEASE / core vCORE_RELEASE or later**, the first core release with the sign-in code and the profile
+read. The sign-in mail of every core from vCORE_RELEASE on offers a 6-digit code beside the link, so **every site with the
+customer sign-in takes the code**: mount the sixth route (`app/api/account/code/route.ts`, `export const POST = signIn.code;`)
+and add the code form to the login page's `sent=1` state (see "Sign-in routes"). Until it does, its customers get a mail
+offering a code the site cannot take; the link keeps working. Coming from 0.21.0, a site can now:
+
+- sign in by code with `exchangeLoginCode` (`LOGIN_CODE_LENGTH` for the field), also inside a checkout or booking page;
+- read the signed-in customer's own details with `customer.profile()`, and the wider `CustomerProfile` (`salutation`,
+  `country`, `fields`) from both exchanges, to prefill a form;
+- set the "signed in as" cookie from `signIn.emailCookie` in its own flow.
+
+What an existing site changes:
+
+- A `Record<SignInNotice, string>` needs two more texts: `CUSTOMER_LOGIN_CODE_INVALID` (the code is wrong or no longer valid:
+  use the link in the latest mail or ask for a new mail) and `CODE_UNAVAILABLE` (no code can be taken right now: use the link
+  in the mail). A `switch` over `CustomerRefusal['code']` that checks for exhaustiveness needs `CUSTOMER_LOGIN_CODE_INVALID`.
+- Code that builds a `CustomerProfile` itself (test fakes, mocks) adds `salutation`, `country` and `fields`.
+- `SignInPaths` has a `code` path (default `/api/account/code`); a site that moves its routes sets it.
+- Nothing to do for the pending address cookie: `logout` and a successful sign-in clear it.
+
+**0.21.0 required `@adbls/api-types` ^2.2.0 / core v2.2.0 or later**, the first core release with the trainer reads, the
+course fields and the customer fields at checkout. Coming from 0.20.0, a shop could:
 
 - list the published trainers with `fetchTrainers` and read one with `fetchTrainer`, exported as `Trainer` and `TrainerEntry`
   (see Shop catalog);
@@ -1598,7 +1729,7 @@ customer fields at checkout. Coming from 0.20.0, a shop can now:
 - read the new checkout refusal 409 `ORDER_ONLINE_COURSE_CART` with `checkoutRefusalOf` (`{ code, productId }`). A `switch` over
   `CheckoutRefusal['code']` that checks for exhaustiveness needs the new case.
 
-What an existing shop changes:
+What an existing shop changed:
 
 - `booking.room` is `null` (typed optional) for an online course: guard the read (`!= null`), or skip products whose
   `booking.place` is `'ONLINE'`.
@@ -1715,8 +1846,10 @@ write-up: `2026-08-24-website-blast-radius-inventory.md`.
 | `POST /api/subscription/checkout` | opens a subscription in core and at Stripe (`startSubscriptionCheckout`), or with `preview: true` only prices it (`previewSubscriptionCheckout`); 429 beyond 10 per visitor (`X-Shop-Client-Ip`) or 300 per shop server a minute |
 | `GET /api/subscription/status` | the subscription behind a shop reference (`getSubscriptionStatus`); 429 beyond 60 per visitor or 1200 per shop server a minute |
 | `POST /api/shop/newsletter` | signs a visitor up for the newsletter (`subscribeNewsletter`); always 202 for an accepted sign-up (new, known or already subscribed address, honeypot hit); 400 = validation; 429 beyond 5 per visitor (`X-Shop-Client-Ip`) or 120 per shop server a minute; 503 `NEWSLETTER_NOT_STORED` (`Retry-After: 60`) = not stored, try again later |
-| `POST /api/customer/login-link` | mails a customer a one-time sign-in link, valid 15 minutes (`requestLoginLink`); always 202; with `purpose: 'RESOURCES'` any contact gets the resources link, 400 `RESOURCES_ORIGIN_NOT_ALLOWED` for a `returnUrl` outside `RESOURCES_ALLOWED_ORIGINS` and 404 `RESOURCES_MODULE_DISABLED`; 429 beyond 5 per visitor or 120 per shop server a minute; 5 mails per address an hour |
-| `POST /api/customer/session` | exchanges the link's token for a 30-day session, once per link (`exchangeLoginToken`); 401 `CUSTOMER_LOGIN_TOKEN_INVALID` for a used, expired or unknown link; 404 `CUSTOMER_SIGN_IN_DISABLED` once the shop and resources modules are both off; 429 beyond 30 per visitor or 600 per shop server a minute, shared with logout |
+| `POST /api/customer/login-link` | mails a customer a one-time sign-in link, valid 15 minutes, and from core vCORE_RELEASE a 6-digit code beside it (`requestLoginLink`); always 202; with `purpose: 'RESOURCES'` any contact gets the resources link, 400 `RESOURCES_ORIGIN_NOT_ALLOWED` for a `returnUrl` outside `RESOURCES_ALLOWED_ORIGINS` and 404 `RESOURCES_MODULE_DISABLED`; 429 beyond 5 per visitor or 120 per shop server a minute; 5 mails per address an hour |
+| `POST /api/customer/session` | exchanges the link's token for a 30-day session, once per link (`exchangeLoginToken`); 401 `CUSTOMER_LOGIN_TOKEN_INVALID` for a used, expired or unknown link; 404 `CUSTOMER_SIGN_IN_DISABLED` once the shop and resources modules are both off; 429 beyond 30 per visitor or 600 per shop server a minute, shared with the code exchange and logout |
+| `POST /api/customer/session/code` | exchanges the address and the mailed code for the same session (`exchangeLoginCode`); 401 `CUSTOMER_LOGIN_CODE_INVALID` for a wrong, expired or spent code, an unknown address, and for up to an hour also the right code once the address has had 10 wrong codes; 404 `CUSTOMER_SIGN_IN_DISABLED`; 429 beyond 10 wrong codes per visitor or 300 per shop server in 15 minutes, or the session budget above: send the visitor to the link in the mail; the link is never affected by a code limit |
+| `GET /api/customer/session` | the signed-in customer's own profile (`profile()`, `X-Customer-Session`); 401 `CUSTOMER_SESSION_INVALID` for a dead session; 404 `CUSTOMER_SIGN_IN_DISABLED`; 429 beyond 60 per visitor or 1200 per shop server a minute |
 | `DELETE /api/customer/session` | ends the session (`logout`); 200 even for a session that is gone; can also answer 404 `CUSTOMER_SIGN_IN_DISABLED` and 429 (shared with sign-ins) — clear the cookie anyway |
 | `GET /api/customer/subscription[/{id}]`, `GET /api/customer/transaction` | the signed-in customer's subscriptions and payments (`X-Customer-Session`); 429 beyond 60 per visitor or 1200 per shop server a minute |
 | `GET /api/customer/invoice/{id}/pdf` | the PDF of an invoice in the signed-in customer's transactions (`invoicePdf`); 404 `INVOICE_NOT_FOUND` for any other; 429 beyond 10 per visitor or 300 per shop server a minute |
