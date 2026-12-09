@@ -152,6 +152,26 @@ so they can cancel the order from your page (see "Order cancellation"). A URL on
 not allow answers 400 `SHOP_ORIGIN_NOT_ALLOWED`, exactly like a bad `returnUrl`: a setup error, not a
 `checkoutRefusalOf` code.
 
+**Customer fields (core ≥ v2.2.0).** The checkout can carry a few answers about the buyer, such as their
+profession, as `order.billingPerson.fields`: a map from a field's technical name to its text
+(`fields: { profession: 'Dentist' }`). Core stores each value on the customer. Which names it accepts is
+set in core under Settings › Shop › Checkout ("Customer fields asked at checkout"); ask the studio for
+the technical names. A name core does not accept, a blank value or a value longer than the field allows
+is ignored, never a refused sale. The delivery person's `fields` are not read. At most 10 entries, a name
+up to 64 and a value up to 255 characters: beyond that core answers 400 (this SDK's model does not check
+the caps yet). The website owns any list of options and its translations and sends one agreed term per
+option (the English one, say), not the buyer's language's word. A later release reads the stored values
+back for a signed-in customer.
+
+**Online courses (core ≥ v2.2.0).** An order holding an online course (`booking.place === 'ONLINE'`, see
+Shop catalog) must have the `fulfillmentType` `'DIGITAL'` and hold online courses only; the buyer's
+billing country then decides the VAT, and the price is the course's in the order's `currency`, as for
+any catalog line. An on-site course is ordered as before (`'ON_SITE'`, the studio's country decides).
+Any other cart is refused, by the preview and by the
+checkout, with 409 `ORDER_ONLINE_COURSE_CART`; `checkoutRefusalOf` reads it as `{ code, productId }`,
+`productId` being the first online course in the cart (`null` when core's answer carried none). Nothing
+was created: let the buyer check out the online course on its own.
+
 ### Discounts: a code field, delivery lines, open prices
 
 Core owns every discount; the shop shows what core answers and never recomputes a total. The order
@@ -184,6 +204,7 @@ try {
     // SHOP_PRODUCT_NOT_FOUND → a catalog line's product is not listed any more; SHOP_PRODUCT_NOT_PRICED → refusal.productId has no price in refusal.currency;
     // SHOP_PRODUCT_PRICE_OUT_OF_RANGE → refusal.productId: the chosen open price is off the product's range or step;
     // ORDER_DELIVERY_LINE_WITH_PRODUCT → a delivery line also named a product (a bug in the cart builder)
+    // ORDER_ONLINE_COURSE_CART → refusal.productId: an online course not alone in the cart, or not a DIGITAL order (see "Online courses")
     // TOO_MANY_REQUESTS → this visitor used up their budget: wait, do not loop
 }
 ```
@@ -1034,7 +1055,8 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
   tax, core's own otherwise. It used to be `0` unless automatic tax was on.
 - **Classes and appointments (core ≥ v1.9.35).** A bookable product carries `booking`:
   `{ type, durationMin, maxParticipants, highlights, room }` (`type` is `'CLASS'` or `'APPOINTMENT'`,
-  `room` is `{ id, name, address, directions }`, `address` and `directions` possibly `null`). Any other
+  `room` is `{ id, name, address, directions }`, `address` and `directions` possibly `null`; missing for an online course,
+  see Course fields). Any other
   product has `booking: null` (core sends the `null`; api-types types the field optional), so test
   `product.booking != null`. Every product also carries `attributes`: for a class or appointment its text
   attributes as `{ name, value }` in the order the studio laid them out, `[]` for any other product.
@@ -1067,6 +1089,38 @@ const note = vat === 'included' ? t('incl. VAT') : vat === 'excluded' ? t('excl.
   `BOOKING_CLOSED` and `BOOKING_FULL`; a dated line of any other product only meets `BOOKING_DATE_CANCELLED`.
   Every `CustomerOrder` carries the order's `cancellableUntil`, the cancelling deadline core enforces (see "The deadline is
   core's" under Order cancellation).
+- **Course fields (core ≥ v2.2.0).** A product's `booking` also carries `place` (`'ON_SITE'` or `'ONLINE'`, typed
+  `BookingPlace`), and optionally `language` (the language the course is held in, `'DE' | 'FR' | 'IT' | 'EN'`), `subtitle`,
+  `audience` (who the course is for) and `trainerId` (see Trainers below). **`room` is optional now:** an online course has
+  none, so guard the read (`product.booking.room?.name`) or test `booking.place === 'ONLINE'` first. Core never sends a
+  website the call link of an online course; the buyer gets it in the confirmation mail of the paid order. An online course
+  is ordered on its own, as a `DIGITAL` order (see "Online courses" under Checkout). A course held on a single date lists
+  that date in `fetchBookingDates` like a weekly one does; nothing about a `BookingDate` changed.
+- **Trainers (core ≥ v2.2.0).** `fetchTrainers(core, { clientIp })` (server-only) lists the trainers the studio published,
+  by last name; `fetchTrainer(core, id, { clientIp })` reads one. A course names its trainer as `booking.trainerId`.
+
+  ```typescript
+  import { headers } from 'next/headers';
+  import { fetchTrainer, fetchTrainers, clientIpOf } from '@adbls/sdk/server';
+  import { shopImageUrl } from '@adbls/sdk';
+
+  const visitor = { clientIp: clientIpOf(await headers()) };
+  const trainers = await fetchTrainers(core, visitor);       // every published trainer
+  const trainerId = product.booking?.trainerId;
+  const trainer = trainerId != null ? await fetchTrainer(core, trainerId, visitor) : null;
+  const photo = trainer?.photoUrl ? shopImageUrl(process.env.ADIBILIS_BASE_URL!, trainer.photoUrl) : null;
+  ```
+
+  A `Trainer` is `{ id, displayName, firstname, title, photoUrl, headline, about, location, cvHighlights, involvement,
+  practiceName, practiceAddress, publicEmail, website, productIds, languages }`: everything but `id`, `displayName`,
+  `firstname`, `cvHighlights`, `involvement`, `productIds` and `languages` may be missing. `cvHighlights` is a list of
+  `TrainerEntry` (`{ title, description? }`), `involvement` a list of texts, `productIds` the listed courses the trainer
+  gives, `languages` the languages they teach in. `photoUrl` is a path on core (`/api/public/media/trainer/{id}/{file}`),
+  served without a key like a product image: compose the absolute URL with `shopImageUrl` on the server. Refusals: 404
+  `CONTACT_NOT_FOUND` for an unknown or unpublished trainer (`fetchTrainer` only), 404 `SHOP_MODULE_DISABLED` while online
+  booking is off in core, 403 `SATELLITES_DISABLED`, 429 `TOO_MANY_REQUESTS` beyond 60 per visitor (with `clientIp`) or 1200
+  per shop server a minute. An `id` that is not a positive integer, or an invalid `clientIp`, rejects with a `ZodError` before
+  any request. Core answers `Cache-Control: private, max-age=60`.
 
 ## Newsletter
 
@@ -1517,8 +1571,28 @@ The SDK carries **its own semver** — it is not pinned to the core release tag.
 release tag: `@adbls/api-types@1.4.7` is exactly the API of core `v1.4.7`. It is public too,
 and you can depend on it directly when you build beyond what the SDK wraps.
 
-The dependency range here is the statement of *which core releases this SDK speaks to*: **0.20.0 keeps
-`@adbls/api-types` ^1.9.35 / core v1.9.35 or later** and is a breaking release: it removes the cancelled-dates API that 0.19.0
+The dependency range here is the statement of *which core releases this SDK speaks to*: **0.21.0 requires
+`@adbls/api-types` ^2.2.0 / core v2.2.0 or later**, the first core release with the trainer reads, the course fields and the
+customer fields at checkout. Coming from 0.20.0, a shop can now:
+
+- list the published trainers with `fetchTrainers` and read one with `fetchTrainer`, exported as `Trainer` and `TrainerEntry`
+  (see Shop catalog);
+- read a course's `place` (typed `BookingPlace`), `language`, `subtitle`, `audience` and `trainerId` on `booking`, and sell an
+  online course as a `DIGITAL` order on its own;
+- send the buyer's answers as `order.billingPerson.fields` (see "Customer fields" under Checkout);
+- read the new checkout refusal 409 `ORDER_ONLINE_COURSE_CART` with `checkoutRefusalOf` (`{ code, productId }`). A `switch` over
+  `CheckoutRefusal['code']` that checks for exhaustiveness needs the new case.
+
+What an existing shop changes:
+
+- `booking.room` may be missing now (an online course has none): guard the read, or keep skipping products whose
+  `booking.place` is `'ONLINE'`.
+- A site that imports `Salutation` or `SalutationModel` from `@adbls/api-types` by its deep path itself uses the new path
+  `@adbls/api-types/types/core/relation/dto/enums/Salutation`; importing them from `@adbls/sdk` is unaffected.
+
+Nothing else changes for an existing caller.
+
+**0.20.0 kept `@adbls/api-types` ^1.9.35 / core v1.9.35 or later** and was a breaking release: it removed the cancelled-dates API that 0.19.0
 deprecated, together with core's `GET /api/shop/booking/cancelled`. `fetchCancelledBookings`, `isBookingCancelled` and the
 `CancelledBooking` type are gone. Coming from 0.19.0, list the dates with `fetchBookingDates` and read `cancelled` on each
 `BookingDate` instead of comparing against a separate list.
@@ -1632,6 +1706,8 @@ write-up: `2026-08-24-website-blast-radius-inventory.md`.
 | `GET /api/customer/order/{id}` | one order of the signed-in customer's (`getOrder`); 404 `ORDER_NOT_FOUND` for another customer's |
 | `POST /api/customer/order/{id}/cancel` | the customer cancels and refunds an order (`cancelOrder`); the same 409 refusals as by link |
 | `GET /api/shop/booking/dates` | the dates of a listed class or appointment, or of all of them (`fetchBookingDates`); 404 `SHOP_PRODUCT_NOT_FOUND` for an unlisted or not bookable product, 404 while the `shop` module is disabled; 429; `Cache-Control: private, max-age=60` |
+| `GET /api/shop/trainer` | the trainers the studio published, by last name (`fetchTrainers`); 404 `SHOP_MODULE_DISABLED` while online booking is off, 403 `SATELLITES_DISABLED`; 429 beyond 60 per visitor (`X-Shop-Client-Ip`) or 1200 per shop server a minute; `Cache-Control: private, max-age=60` |
+| `GET /api/shop/trainer/{id}` | one published trainer (`fetchTrainer`); 404 `CONTACT_NOT_FOUND` for an unknown or unpublished one; otherwise as the list |
 | `POST /api/sales/order/ingest/stripe` | the legacy ingest path, deprecated in favour of checkout |
 | `GET /api/property/published` | one page of the properties with a live `OWN_WEBSITE` listing |
 | `GET /api/property/published/{id}` | 404 unless that property is published |
@@ -1650,9 +1726,12 @@ The six property endpoints answer **403** while the `properties` module row is d
 `/api/shop/holidays`, which 404s while `shop` is disabled. Not a typo in either place: holidays
 predates the module-row convention.
 
-`GET /api/public/media/property/{id}/{file}`, `GET /api/public/media/product/{id}/{file}` and
+`GET /api/public/media/property/{id}/{file}`, `GET /api/public/media/product/{id}/{file}`,
+`GET /api/public/media/trainer/{id}/{file}` and
 `GET /api/public/media/resource/{id}/{file}` are **`permitAll`** — no key at all — because portal crawlers and
 shop visitors' browsers fetch these images (and, for resources, the public files and covers) by absolute URL.
+A trainer's photo answers 404 while online booking or satellites are off, for a trainer who is not published
+and for any file but their current photo.
 
 (The inventory linked above predates the two payment endpoints; re-run it before a key ships.)
 
