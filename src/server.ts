@@ -55,6 +55,8 @@ export { fetchGoogleReviews } from './review/review-client.js';
 export type { PublishedReviewResponse, PublishedReviewsResponse } from './review/review-client.js';
 export { subscribeNewsletter } from './shop/newsletter-client.js';
 export type { NewsletterLanguage, NewsletterSignupRequest } from './shop/newsletter-client.js';
+export { fetchTrainer, fetchTrainers } from './shop/trainer-client.js';
+export type { Trainer, TrainerEntry } from './shop/trainer-client.js';
 export { fetchShopProduct, fetchShopProducts } from './shop/product-client.js';
 export type {
     ProductPriceResponse,

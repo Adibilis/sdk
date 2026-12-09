@@ -1,6 +1,7 @@
 /**
- * The absolute URL of a product image. `mainImagePath` and `images[].path` are paths on core
- * (`/api/public/media/product/{id}/{file}`), served without a key so a browser can load them.
+ * The absolute URL of a product or trainer image. `mainImagePath` and `images[].path` are paths on core
+ * (`/api/public/media/product/{id}/{file}`), a trainer's `photoUrl` likewise (`/api/public/media/trainer/{id}/{file}`),
+ * served without a key so a browser can load them.
  *
  * Browser-safe on purpose: compose it wherever the base URL is known — on the server, then hand the
  * result to the page as a prop, so the base URL is never inlined into a bundle.

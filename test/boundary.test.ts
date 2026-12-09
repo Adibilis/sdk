@@ -137,10 +137,10 @@ describe('entry point boundary', () => {
      * Cancelling by link and reading the booking dates both carry the key. The booking rules next to the dates client are
      * types only, so neither entry reaches their file at run time. Same folder, two sides.
      */
-    it('the browser entry reaches neither cancellation client nor the booking dates client', () => {
+    it('the browser entry reaches neither cancellation client, the booking dates client nor the trainer client', () => {
         const browser = rel(reachableFrom(resolve(DIST, 'client-entry.js')));
         const server = rel(reachableFrom(resolve(DIST, 'server.js')));
-        for (const file of ['order/cancellation.js', 'shop/booking-client.js']) {
+        for (const file of ['order/cancellation.js', 'shop/booking-client.js', 'shop/trainer-client.js']) {
             expect(browser, file).not.toContain(file);
             expect(server, file).toContain(file);
         }
