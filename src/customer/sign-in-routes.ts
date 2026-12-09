@@ -9,15 +9,20 @@ import { customerRefusalOf } from './refusal.js';
 import {
     cookieValue,
     customerSessionFromCookies,
+    exchangeLoginCode,
     exchangeLoginToken,
     expiredSignInCookies,
+    percentDecoded,
     requestLoginLink,
 } from './session.js';
 import type { SignInNotice } from './sign-in-notice.js';
 
 /** Where the sign-in pages and routes live on the site; every path is site-relative. */
 export interface SignInPaths {
-    /** The page with the address form; it posts to the `login` handler. */
+    /**
+     * The page with the address form; it posts to the `login` handler. With `sent=1` it also shows the code form, which posts
+     * `code` and `next` to the `code` handler, and keeps the address form for sending again.
+     */
     login: string;
     /** The page the mailed link ends on; it posts to the `session` handler. */
     continue: string;
@@ -25,6 +30,8 @@ export interface SignInPaths {
     callback: string;
     /** The `session` handler, and the handoff cookie's `Path`. */
     session: string;
+    /** The `code` handler, and the pending address cookie's `Path`. */
+    code: string;
     /** Where a sign-in without a return path ends. */
     signedIn: string;
     /** Where the `logout` handler ends. */
@@ -56,6 +63,13 @@ export interface SignInRoutes {
     callback: (request: Request) => Promise<Response>;
     /** POST: the continue page. Spends the parked token. */
     session: (request: Request) => Promise<Response>;
+    /**
+     * POST: the code form. Spends the mailed code for the address the `login` handler parked in a cookie. Back on the login page,
+     * `CUSTOMER_LOGIN_CODE_INVALID` with `sent=1` shows the code form again with "the code is wrong or no longer valid: use the link
+     * in the latest mail or ask for a new mail" (without `sent=1` the address form only); `CODE_UNAVAILABLE` says no code can be
+     * taken right now: use the link in the mail.
+     */
+    code: (request: Request) => Promise<Response>;
     /** POST: ends the session in core and in the browser. */
     logout: (request: Request) => Promise<Response>;
     /** GET: where a page sends a visitor whose session core refused; clears the cookies. */
@@ -67,12 +81,14 @@ const DEFAULT_PATHS: SignInPaths = {
     continue: '/account/continue',
     callback: '/account/callback',
     session: '/api/account/session',
+    code: '/api/account/code',
     signedIn: '/account',
     signedOut: '/account/logout',
 };
 // Printable ASCII only: a character above U+00FF in a Location header throws.
 const RETURN_PATH = /^\/(?!\/)[\x21-\x7e]{0,511}$/;
 const LOGIN_COOKIE = 'adbl_login';
+const PENDING_EMAIL_COOKIE = 'adbl_login_email';
 const LOGIN_LINK_SECONDS = 15 * 60;
 const LOGIN_TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_EMAIL_LENGTH = 254;
@@ -144,7 +160,7 @@ const isStatus = (error: unknown, status: number) => error instanceof AdibilisAp
 const expiredCookieHeaders = () => expiredSignInCookies().map((cookie) => cookie.header);
 
 /**
- * The email-link sign-in as five route handlers: a Next satellite exports each one from its route file
+ * The email-link and code sign-in as six route handlers: a Next satellite exports each one from its route file
  * (`export const POST = signIn.login;`). Every answer is a 303 to a site-relative path with `Cache-Control: private, no-store`,
  * and a return path (`next`) survives the round trip through the mail only when it is a well-formed path on this site.
  */
@@ -165,6 +181,9 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
 
     const handoffCookie = (token: string, maxAge: number) =>
         `${LOGIN_COOKIE}=${token}; Path=${paths.session}; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;
+
+    const pendingCookie = (email: string, maxAge: number) =>
+        `${PENDING_EMAIL_COOKIE}=${encodeURIComponent(email)}; Path=${paths.code}; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;
 
     const login = guarded(async (request) => {
         const form = await formOf(request);
@@ -188,7 +207,7 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
                 },
                 { clientIp: clientIpOf(request.headers) }
             );
-            return back({ sent: '1' });
+            return seeOther(paths.login, { sent: '1', next }, [pendingCookie(email, LOGIN_LINK_SECONDS)]);
         } catch (error) {
             if (error instanceof ZodError && error.issues.some((issue) => issue.path[0] === 'email')) return back({ error: 'EMAIL_INVALID' });
             if (isStatus(error, 429)) return back({ error: 'TOO_MANY_REQUESTS' });
@@ -218,7 +237,7 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
 
         try {
             const { cookie, emailCookie } = await exchangeLoginToken(options.client(), token, { clientIp: clientIpOf(request.headers) });
-            return seeOther(next ?? paths.signedIn, {}, [cookie.header, emailCookie.header, handoffCookie('', 0)]);
+            return seeOther(next ?? paths.signedIn, {}, [cookie.header, emailCookie.header, handoffCookie('', 0), pendingCookie('', 0)]);
         } catch (error) {
             const code = customerRefusalOf(error)?.code;
             if (code === 'CUSTOMER_LOGIN_TOKEN_INVALID') return signInAgain();
@@ -232,6 +251,36 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
         }
     });
 
+    const code = guarded(async (request) => {
+        const form = await formOf(request);
+        const next = returnPath(field(form, 'next'));
+        const sent = (error: SignInNotice | null, cookies: readonly string[] = []) => seeOther(paths.login, { sent: '1', error, next }, cookies);
+        if (!isOwnNavigation(request)) return sent(null);
+
+        const signInAgain = () => seeOther(paths.login, { error: 'CUSTOMER_LOGIN_CODE_INVALID', next }, [pendingCookie('', 0)]);
+        const email = percentDecoded(cookieValue(request.headers.get('cookie') ?? '', PENDING_EMAIL_COOKIE));
+        if (email === undefined || email.length > MAX_EMAIL_LENGTH || !email.includes('@')) return signInAgain();
+
+        try {
+            const signIn = await exchangeLoginCode(options.client(), { email, code: field(form, 'code') ?? '' }, { clientIp: clientIpOf(request.headers) });
+            return seeOther(next ?? paths.signedIn, {}, [signIn.cookie.header, signIn.emailCookie.header, pendingCookie('', 0), handoffCookie('', 0)]);
+        } catch (error) {
+            if (error instanceof ZodError) {
+                if (error.issues.some((issue) => issue.path[0] === 'email')) return signInAgain();
+                if (error.issues.some((issue) => issue.path[0] === 'code')) return sent('CUSTOMER_LOGIN_CODE_INVALID');
+            }
+            const refusal = customerRefusalOf(error)?.code;
+            if (refusal === 'CUSTOMER_LOGIN_CODE_INVALID') return sent('CUSTOMER_LOGIN_CODE_INVALID');
+            if (isStatus(error, 429)) return sent('CODE_UNAVAILABLE', [pendingCookie('', 0)]);
+            if (refusal === undefined && isStatus(error, 401)) {
+                log('[sign-in] core answered 401 without a session code: check the WEBSITE key');
+            } else {
+                log(`[sign-in] code exchange failed: ${failureOf(error)}`);
+            }
+            return sent('SIGN_IN_UNAVAILABLE');
+        }
+    });
+
     const logout = guarded(async (request) => {
         if (!isOwnNavigation(request)) return seeOther(paths.signedOut, {});
         const cookies = request.headers.get('cookie');
@@ -242,7 +291,7 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
                 log(`[sign-in] logout failed: ${failureOf(error)}`);
             }
         }
-        return seeOther(paths.signedOut, {}, expiredCookieHeaders());
+        return seeOther(paths.signedOut, {}, [...expiredCookieHeaders(), pendingCookie('', 0)]);
     });
 
     const expired = guarded((request) => {
@@ -250,5 +299,5 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
         return seeOther(paths.login, { error: 'CUSTOMER_SESSION_INVALID', next }, isOwnNavigation(request) ? expiredCookieHeaders() : []);
     });
 
-    return { login, callback, session, logout, expired };
+    return { login, callback, session, code, logout, expired };
 }

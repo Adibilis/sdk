@@ -90,7 +90,7 @@ describe('sign-in exports', () => {
 
     it('the browser entry exports the notices but not the routes', async () => {
         const browser = await import('../dist/client-entry.js');
-        expect(browser.SIGN_IN_NOTICES).toHaveLength(5);
+        expect(browser.SIGN_IN_NOTICES).toHaveLength(7);
         expect(typeof browser.signInNoticeOf).toBe('function');
         expect('signInRoutes' in browser).toBe(false);
         expect(browser.LOGIN_CODE_LENGTH).toBe(6);

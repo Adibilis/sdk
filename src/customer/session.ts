@@ -46,7 +46,7 @@ export const CUSTOMER_EMAIL_COOKIE = '__Host-adbl_customer_email';
 const MAX_EMAIL_COOKIE_LENGTH = 255;
 const EMAIL_SHAPE = /^[^\s<>"\\\u0000-\u001f\u007f�]+@[^\s<>"\\\u0000-\u001f\u007f�]+$/;
 
-function percentDecoded(value: string | undefined): string | undefined {
+export function percentDecoded(value: string | undefined): string | undefined {
     if (value === undefined) return undefined;
     try {
         return decodeURIComponent(value);
