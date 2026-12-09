@@ -21,7 +21,8 @@ import type { SignInNotice } from './sign-in-notice.js';
 export interface SignInPaths {
     /**
      * The page with the address form; it posts to the `login` handler. With `sent=1` it also shows the code form, which posts
-     * `code` and `next` to the `code` handler, and keeps the address form for sending again.
+     * `code` and `next` to the `code` handler, and keeps the address form for sending again; with `error=CODE_UNAVAILABLE` it
+     * shows no code form, only "use the link in the mail" and the address form.
      */
     login: string;
     /** The page the mailed link ends on; it posts to the `session` handler. */
@@ -52,7 +53,7 @@ export interface SignInRoutesOptions {
     acceptsReturnPath?: (path: string) => boolean;
     /** False answers every handler with 404. */
     enabled?: () => boolean;
-    /** Receives every message the handlers write; none carries an address or a token. */
+    /** Receives every message the handlers write; none carries an address, a token or a code. */
     log?: (message: string) => void;
 }
 
@@ -66,8 +67,8 @@ export interface SignInRoutes {
     /**
      * POST: the code form. Spends the mailed code for the address the `login` handler parked in a cookie. Back on the login page,
      * `CUSTOMER_LOGIN_CODE_INVALID` with `sent=1` shows the code form again with "the code is wrong or no longer valid: use the link
-     * in the latest mail or ask for a new mail" (without `sent=1` the address form only); `CODE_UNAVAILABLE` says no code can be
-     * taken right now: use the link in the mail.
+     * in the latest mail or ask for a new mail" (without `sent=1` the address form only); `CODE_UNAVAILABLE` clears the parked address,
+     * so the page shows no code form, only "no code can be taken right now: use the link in the mail" and the address form.
      */
     code: (request: Request) => Promise<Response>;
     /** POST: ends the session in core and in the browser. */
@@ -207,7 +208,7 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
                 },
                 { clientIp: clientIpOf(request.headers) }
             );
-            return seeOther(paths.login, { sent: '1', next }, [pendingCookie(email, LOGIN_LINK_SECONDS)]);
+            return seeOther(paths.login, { sent: '1', next }, isOwnNavigation(request) ? [pendingCookie(email, LOGIN_LINK_SECONDS)] : []);
         } catch (error) {
             if (error instanceof ZodError && error.issues.some((issue) => issue.path[0] === 'email')) return back({ error: 'EMAIL_INVALID' });
             if (isStatus(error, 429)) return back({ error: 'TOO_MANY_REQUESTS' });

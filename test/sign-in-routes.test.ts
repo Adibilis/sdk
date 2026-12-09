@@ -85,6 +85,27 @@ describe('login', () => {
         expect(response.headers.getSetCookie()).toEqual([PENDING]);
     });
 
+    it('requests the link for a cross-site post but parks no address', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(null);
+
+        const response = await routes.login(login(fields, { ...proxy, 'sec-fetch-site': 'cross-site' }));
+
+        expect(client.post).toHaveBeenCalledTimes(1);
+        expect(client.post.mock.calls[0][1]).toMatchObject({ email: 'jane@example.ch' });
+        expectRedirect(response, '/account/login?sent=1&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+    });
+
+    it('percent-encodes the parked address', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(null);
+
+        const response = await routes.login(login({ ...fields, email: 'jane+tag@example.ch' }, { ...proxy, 'sec-fetch-site': 'same-origin' }));
+
+        expect(response.headers.getSetCookie()).toEqual(['adbl_login_email=jane%2Btag%40example.ch; Path=/api/account/code; Max-Age=900; Secure; HttpOnly; SameSite=Strict']);
+    });
+
     it("scopes the pending address cookie to the code route's path", async () => {
         const { client, routes } = setup({ paths: { code: '/x/code' } });
         client.post.mockResolvedValue(null);
@@ -410,6 +431,15 @@ describe('code', () => {
         expect(client.post).toHaveBeenCalledWith('/api/customer/session/code', { email: 'jane@example.ch', code: CODE }, visitorHeader);
         expectRedirect(response, '/resource/12');
         expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE, EMAIL_COOKIE, PENDING_CLEARED, HANDOFF_CLEARED]);
+    });
+
+    it('decodes the parked address before the exchange', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(session);
+
+        await routes.code(exchange({ code: CODE }, 'adbl_login_email=jane%2Btag%40example.ch'));
+
+        expect(client.post).toHaveBeenCalledWith('/api/customer/session/code', { email: 'jane+tag@example.ch', code: CODE }, visitorHeader);
     });
 
     it('goes to the signed-in page without a return path, and posts without fetch metadata', async () => {
