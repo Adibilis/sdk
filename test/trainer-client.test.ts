@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ZodError } from 'zod';
 import { AdibilisApiError } from '../src/client/errors';
 import { createAdibilisClient } from '../src/client/api-client';
 import { fetchTrainer, fetchTrainers } from '../src/shop/trainer-client';
@@ -54,7 +55,7 @@ describe('fetchTrainers', () => {
     it('rejects an invalid visitor address before any request', async () => {
         const { client, fetchMock } = clientRespondingWith(200, []);
 
-        await expect(fetchTrainers(client, { clientIp: 'not an address' })).rejects.toThrow();
+        await expect(fetchTrainers(client, { clientIp: 'not an address' })).rejects.toBeInstanceOf(ZodError);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
@@ -80,18 +81,19 @@ describe('fetchTrainer', () => {
     });
 
     it('surfaces an unknown or unpublished trainer as a 404 error', async () => {
-        const { client } = clientRespondingWith(404, { code: 'CONTACT_NOT_FOUND', message: 'Not found' });
+        const { client } = clientRespondingWith(404, { error: 'Not Found', errorList: { CONTACT_NOT_FOUND: [] } });
 
         const failure = await fetchTrainer(client, 99).catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(AdibilisApiError);
         expect((failure as AdibilisApiError).status).toBe(404);
+        expect((failure as AdibilisApiError).body).toMatchObject({ errorList: { CONTACT_NOT_FOUND: [] } });
     });
 
     it.each([0, -1, 1.5])('rejects the id %s before any request', async (id) => {
         const { client, fetchMock } = clientRespondingWith(200, trainer);
 
-        await expect(fetchTrainer(client, id)).rejects.toThrow();
+        await expect(fetchTrainer(client, id)).rejects.toBeInstanceOf(ZodError);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
