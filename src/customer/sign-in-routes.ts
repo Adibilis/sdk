@@ -8,7 +8,6 @@ import { languageOf } from './language.js';
 import { customerRefusalOf } from './refusal.js';
 import {
     cookieValue,
-    customerEmailCookie,
     customerSessionFromCookies,
     exchangeLoginToken,
     expiredSignInCookies,
@@ -218,9 +217,8 @@ export function signInRoutes(options: SignInRoutesOptions): SignInRoutes {
         if (!isLoginToken(token)) return signInAgain();
 
         try {
-            const { cookie, customer } = await exchangeLoginToken(options.client(), token, { clientIp: clientIpOf(request.headers) });
-            const email = customerEmailCookie(customer.email, cookie.options.expires);
-            return seeOther(next ?? paths.signedIn, {}, [cookie.header, email.header, handoffCookie('', 0)]);
+            const { cookie, emailCookie } = await exchangeLoginToken(options.client(), token, { clientIp: clientIpOf(request.headers) });
+            return seeOther(next ?? paths.signedIn, {}, [cookie.header, emailCookie.header, handoffCookie('', 0)]);
         } catch (error) {
             const code = customerRefusalOf(error)?.code;
             if (code === 'CUSTOMER_LOGIN_TOKEN_INVALID') return signInAgain();

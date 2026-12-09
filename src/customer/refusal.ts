@@ -29,6 +29,8 @@ export type CustomerRefusal =
     | { code: 'CUSTOMER_SESSION_INVALID' }
     /** 401: the mailed link was used, expired, replaced by a newer one or never existed. Offer a new link. */
     | { code: 'CUSTOMER_LOGIN_TOKEN_INVALID' }
+    /** 401: the mailed code is wrong, expired or spent, the address is unknown, or core holds the right code back after repeated misses. The link in the mail still works. */
+    | { code: 'CUSTOMER_LOGIN_CODE_INVALID' }
     /** 404: core's shop module is off — the portal is closed. */
     | { code: 'SHOP_MODULE_DISABLED' }
     /** 404: the resources module is off — the resources sign-in is closed. */
@@ -102,7 +104,7 @@ const LISTED: Record<number, readonly ListedCode[]> = {
         'SORT_FIELD_INVALID',
         'PAGE_OUT_OF_BOUNDS',
     ],
-    401: ['CUSTOMER_SESSION_INVALID', 'CUSTOMER_LOGIN_TOKEN_INVALID'],
+    401: ['CUSTOMER_SESSION_INVALID', 'CUSTOMER_LOGIN_TOKEN_INVALID', 'CUSTOMER_LOGIN_CODE_INVALID'],
     404: [
         'SHOP_MODULE_DISABLED',
         'RESOURCES_MODULE_DISABLED',

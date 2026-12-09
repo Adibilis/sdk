@@ -14,6 +14,8 @@ describe('customerRefusalOf', () => {
     it.each([
         ['an invalid session', listed(401, 'CUSTOMER_SESSION_INVALID'), { code: 'CUSTOMER_SESSION_INVALID' }],
         ['a spent sign-in link', listed(401, 'CUSTOMER_LOGIN_TOKEN_INVALID'), { code: 'CUSTOMER_LOGIN_TOKEN_INVALID' }],
+        ['a wrong or spent sign-in code', listed(401, 'CUSTOMER_LOGIN_CODE_INVALID'), { code: 'CUSTOMER_LOGIN_CODE_INVALID' }],
+        ['a throttled sign-in code', listed(429, 'TOO_MANY_REQUESTS'), { code: 'TOO_MANY_REQUESTS' }],
         ['a closed shop', listed(404, 'SHOP_MODULE_DISABLED', ['Shop module disabled']), { code: 'SHOP_MODULE_DISABLED' }],
         ["another customer's subscription", listed(404, 'SUBSCRIPTION_NOT_FOUND'), { code: 'SUBSCRIPTION_NOT_FOUND' }],
         ['an unknown delivery', listed(404, 'SUBSCRIPTION_DELIVERY_NOT_FOUND'), { code: 'SUBSCRIPTION_DELIVERY_NOT_FOUND' }],

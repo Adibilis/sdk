@@ -75,6 +75,8 @@ describe('sign-in exports', () => {
     it('the server entry exports the routes, the request helpers and the email cookie', async () => {
         const server = await import('../dist/server.js');
         expect(typeof server.signInRoutes).toBe('function');
+        expect(typeof server.exchangeLoginCode).toBe('function');
+        expect(server.LOGIN_CODE_LENGTH).toBe(6);
         expect(typeof server.clientIpOf).toBe('function');
         expect(typeof server.publicOrigin).toBe('function');
         expect(typeof server.customerEmailFromCookies).toBe('function');
@@ -91,6 +93,8 @@ describe('sign-in exports', () => {
         expect(browser.SIGN_IN_NOTICES).toHaveLength(5);
         expect(typeof browser.signInNoticeOf).toBe('function');
         expect('signInRoutes' in browser).toBe(false);
+        expect(browser.LOGIN_CODE_LENGTH).toBe(6);
+        expect('exchangeLoginCode' in browser).toBe(false);
         expect(readFileSync(new URL('../dist/client-entry.d.ts', import.meta.url), 'utf8')).toMatch(/\bSignInNotice\b/);
     });
 });

@@ -3,13 +3,16 @@
 // @adbls/api-types release carries them yet. The commit that raises that dependency to the core release with Plans 3–8
 // replaces this file with re-exports from @adbls/api-types; keep it a verbatim copy until then.
 // The checkout request and response and the portal subscription responses (the shapes the discounts change) already are
-// re-exports, as are CustomerTransactionResponse (it carries the order and refund fields) and the customer login link
-// request (it carries the sign-in purpose); the rest follows with that release.
-import { CustomerLoginLinkRequestModel, DynamicSubscriptionRequestModel, SalutationModel, SubscriptionCheckoutRequestModel } from '@adbls/api-types';
+// re-exports, as are CustomerTransactionResponse (it carries the order and refund fields), the customer login link
+// request (it carries the sign-in purpose), the sign-in code request and the session and profile responses (they carry
+// the code sign-in and the wide profile); the rest follows with that release.
+import { CustomerCodeSessionRequestModel, CustomerLoginLinkRequestModel, DynamicSubscriptionRequestModel, SalutationModel, SubscriptionCheckoutRequestModel } from '@adbls/api-types';
 import type {
     CorrespondenceLanguage,
     CustomerLoginLinkRequest,
     CustomerLoginPurpose,
+    CustomerProfileResponse,
+    CustomerSessionResponse,
     CustomerSubscriptionDetailResponse,
     CustomerSubscriptionDiscount,
     CustomerSubscriptionResponse,
@@ -25,11 +28,13 @@ import type {
 } from '@adbls/api-types';
 import { z } from 'zod';
 
-export { CustomerLoginLinkRequestModel, DynamicSubscriptionRequestModel, SubscriptionCheckoutRequestModel };
+export { CustomerCodeSessionRequestModel, CustomerLoginLinkRequestModel, DynamicSubscriptionRequestModel, SubscriptionCheckoutRequestModel };
 export type {
     CorrespondenceLanguage,
     CustomerLoginLinkRequest,
     CustomerLoginPurpose,
+    CustomerProfileResponse,
+    CustomerSessionResponse,
     CustomerSubscriptionDetailResponse,
     CustomerSubscriptionDiscount,
     CustomerSubscriptionResponse,
@@ -175,18 +180,6 @@ export const CustomerPaymentMethodRequestModel = z.object({
     setupIntentId: z.string().regex(/\S/).regex(/^(?:seti_[A-Za-z0-9]{1,250})$/),
 });
 export type CustomerPaymentMethodRequest = z.infer<typeof CustomerPaymentMethodRequestModel>;
-
-export interface CustomerProfileResponse {
-    firstname?: string;
-    lastname?: string;
-    email: string;
-}
-
-export interface CustomerSessionResponse {
-    sessionToken: string;
-    expiresAt: string;
-    customer: CustomerProfileResponse;
-}
 
 export interface CustomerPlanResponse {
     id: number;

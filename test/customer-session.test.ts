@@ -6,6 +6,7 @@ import {
     CUSTOMER_EMAIL_COOKIE,
     customerEmailFromCookies,
     customerSessionFromCookies,
+    exchangeLoginCode,
     exchangeLoginToken,
     expiredCustomerSessionCookie,
     expiredSignInCookies,
@@ -20,8 +21,9 @@ const link = { email: 'jane@example.com', returnUrl: 'https://shop.example/accou
 const session = {
     sessionToken: 'k3Jx9QvUeR2m1sYtPz8aLwB4nC7dF0gH5iJ6oK_-abc',
     expiresAt: '2026-11-18T09:30:00Z',
-    customer: { firstname: 'Jane', lastname: 'Doe', email: 'jane@example.com' },
+    customer: { firstname: 'Jane', lastname: 'Doe', email: 'jane@example.com', salutation: 'MS', country: 'CH', fields: { shirtSize: 'M' } },
 };
+const EMAIL_COOKIE_HEADER = '__Host-adbl_customer_email=jane%40example.com; Path=/; Expires=Wed, 18 Nov 2026 09:30:00 GMT; HttpOnly; Secure; SameSite=Lax';
 
 const mockClient = () => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() });
 
@@ -258,5 +260,98 @@ describe('customerSessionInit', () => {
         expect(customerSessionInit(null)).toEqual({});
         expect(customerSessionInit(undefined)).toEqual({});
         expect(customerSessionInit('tok')).toEqual({ headers: { 'X-Customer-Session': 'tok' }, cache: 'no-store' });
+    });
+});
+
+describe('the wide profile and the e-mail cookie', () => {
+    it('exchangeLoginToken returns salutation, country, fields and the e-mail cookie', async () => {
+        const client = mockClient();
+        client.post.mockResolvedValue(session);
+
+        const signIn = await exchangeLoginToken(client, 'mailed-token', visitor);
+
+        expect(signIn.customer).toEqual({
+            firstname: 'Jane',
+            lastname: 'Doe',
+            email: 'jane@example.com',
+            salutation: 'MS',
+            country: 'CH',
+            fields: { shirtSize: 'M' },
+        });
+        expect(signIn.emailCookie).toEqual({
+            name: '__Host-adbl_customer_email',
+            value: 'jane@example.com',
+            options: { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date('2026-11-18T09:30:00Z') },
+            header: EMAIL_COOKIE_HEADER,
+        });
+    });
+
+    it('reads absent values as null and absent fields as {}', async () => {
+        const client = mockClient();
+        client.post.mockResolvedValue({ ...session, customer: { email: 'jane@example.com' } });
+
+        const { customer } = await exchangeLoginToken(client, 'mailed-token', visitor);
+
+        expect(customer).toEqual({ firstname: null, lastname: null, email: 'jane@example.com', salutation: null, country: null, fields: {} });
+    });
+
+    it('reads the nulls core serialises as null', async () => {
+        const client = mockClient();
+        client.post.mockResolvedValue({ ...session, customer: { ...session.customer, firstname: null, salutation: null, country: null } });
+
+        const { customer } = await exchangeLoginToken(client, 'mailed-token', visitor);
+
+        expect(customer).toMatchObject({ firstname: null, salutation: null, country: null });
+    });
+});
+
+describe('exchangeLoginCode', () => {
+    const request = { email: 'jane@example.com', code: '042117' };
+
+    it('posts the address and the code with the visitor address and answers like exchangeLoginToken', async () => {
+        const client = mockClient();
+        client.post.mockResolvedValue(session);
+
+        const signIn = await exchangeLoginCode(client, request, visitor);
+
+        expect(client.post).toHaveBeenCalledWith('/api/customer/session/code', { email: 'jane@example.com', code: '042117' }, visitorHeader);
+        expect(signIn.customer).toEqual(session.customer);
+        expect(signIn.expiresAt).toBe(session.expiresAt);
+        expect(signIn.cookie).toEqual({
+            name: '__Host-adbl_customer',
+            value: session.sessionToken,
+            options: { httpOnly: true, secure: true, sameSite: 'lax', path: '/', expires: new Date('2026-11-18T09:30:00Z') },
+            header: `__Host-adbl_customer=${session.sessionToken}; Path=/; Expires=Wed, 18 Nov 2026 09:30:00 GMT; HttpOnly; Secure; SameSite=Lax`,
+        });
+        expect(signIn.emailCookie.header).toBe(EMAIL_COOKIE_HEADER);
+    });
+
+    it('trims the address and removes all whitespace from the code', async () => {
+        const client = mockClient();
+        client.post.mockResolvedValue(session);
+
+        await exchangeLoginCode(client, { email: '  jane@example.com ', code: ' 042 117\n' }, visitor);
+
+        expect(client.post.mock.calls[0][1]).toEqual({ email: 'jane@example.com', code: '042117' });
+    });
+
+    it.each([
+        ['too short', { ...request, code: '4217' }],
+        ['not digits', { ...request, code: '04211a' }],
+        ['too long', { ...request, code: '0421177' }],
+        ['empty', { ...request, code: ' ' }],
+        ['a malformed address', { ...request, email: 'jane' }],
+    ])('refuses %s before any request', async (_name, bad) => {
+        const client = mockClient();
+
+        await expect(exchangeLoginCode(client, bad, visitor)).rejects.toBeInstanceOf(ZodError);
+        expect(client.post).not.toHaveBeenCalled();
+    });
+
+    it("surfaces a wrong code as core's 401", async () => {
+        const client = mockClient();
+        client.post.mockRejectedValue(new AdibilisApiError(401, { errorList: { CUSTOMER_LOGIN_CODE_INVALID: [] } }, '/api/customer/session/code'));
+
+        await expect(exchangeLoginCode(client, request, visitor)).rejects.toMatchObject({ status: 401 });
     });
 });

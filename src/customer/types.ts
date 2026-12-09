@@ -49,6 +49,11 @@ export interface CustomerProfile {
     firstname: string | null;
     lastname: string | null;
     email: string;
+    salutation: Salutation | null;
+    /** Two upper-case letters, or `null` without one. */
+    country: string | null;
+    /** The customer's own field values by technical name; `{}` without any. */
+    fields: Record<string, string>;
 }
 
 /** One page of a portal list, as core pages it (`number` is zero-based). */

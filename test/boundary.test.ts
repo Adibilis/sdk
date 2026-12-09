@@ -130,6 +130,7 @@ describe('entry point boundary', () => {
             expect(server, file).toContain(file);
         }
         expect(browser).toContain('customer/rules.js');
+        expect(browser).toContain('customer/login-code.js');
         expect(browser).not.toContain('subscription/wire.js');
     });
 
