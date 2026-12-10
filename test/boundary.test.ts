@@ -59,8 +59,8 @@ describe('entry point boundary', () => {
     it('the browser entry imports only zod and single api-types models', () => {
         const packages = [...packagesImportedBy(reachableFrom(resolve(DIST, 'client-entry.js')))];
         expect(packages).toContain('zod');
-        expect(packages).toContain('@adbls/api-types/types/dto/enums/Salutation');
-        expect(packages.filter((p) => p !== 'zod' && !p.startsWith('@adbls/api-types/types/dto/enums/'))).toEqual([]);
+        expect(packages).toContain('@adbls/api-types/types/core/relation/dto/enums/Salutation');
+        expect(packages.filter((p) => p !== 'zod' && !p.startsWith('@adbls/api-types/types/'))).toEqual([]);
     });
 
     it('server entry does reach the api client (guards against a vacuous test above)', () => {
@@ -137,10 +137,10 @@ describe('entry point boundary', () => {
      * Cancelling by link and reading the booking dates both carry the key. The booking rules next to the dates client are
      * types only, so neither entry reaches their file at run time. Same folder, two sides.
      */
-    it('the browser entry reaches neither cancellation client nor the booking dates client', () => {
+    it('the browser entry reaches neither cancellation client, the booking dates client nor the trainer client', () => {
         const browser = rel(reachableFrom(resolve(DIST, 'client-entry.js')));
         const server = rel(reachableFrom(resolve(DIST, 'server.js')));
-        for (const file of ['order/cancellation.js', 'shop/booking-client.js']) {
+        for (const file of ['order/cancellation.js', 'shop/booking-client.js', 'shop/trainer-client.js']) {
             expect(browser, file).not.toContain(file);
             expect(server, file).toContain(file);
         }

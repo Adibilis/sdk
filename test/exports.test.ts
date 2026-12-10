@@ -95,6 +95,25 @@ describe('sign-in exports', () => {
     });
 });
 
+describe('trainer exports', () => {
+    const declarations = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+
+    it('the server entry exports the calls and the types', () => {
+        const server = declarations('dist/server.d.ts');
+        expect(server).toMatch(/fetchTrainers/);
+        expect(server).toMatch(/fetchTrainer\b/);
+        expect(server).toMatch(/\bTrainer\b/);
+        expect(server).toMatch(/TrainerEntry/);
+    });
+
+    it('the browser entry exports the types, but not the key-holding calls', () => {
+        const browser = declarations('dist/client-entry.d.ts');
+        expect(browser).toMatch(/\bTrainer\b/);
+        expect(browser).toMatch(/TrainerEntry/);
+        expect(browser).not.toMatch(/fetchTrainer/);
+    });
+});
+
 describe('booking date exports', () => {
     const declarations = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
@@ -122,5 +141,6 @@ describe('product booking exports', () => {
         expect(entry).toMatch(/ShopProductBookingResponse/);
         expect(entry).toMatch(/ShopProductAttributeResponse/);
         expect(entry).toMatch(/ShopRoomResponse/);
+        expect(entry).toMatch(/BookingPlace/);
     });
 });

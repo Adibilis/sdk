@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@adbls/api-types':
-        specifier: ^1.9.35
-        version: 1.9.35(zod@4.4.3)
+        specifier: ^2.2.0
+        version: 2.2.0(zod@4.4.3)
       react:
         specifier: '>=19'
         version: 19.2.8
@@ -39,8 +39,8 @@ importers:
 
 packages:
 
-  '@adbls/api-types@1.9.35':
-    resolution: {integrity: sha512-cdp8BKHIlV6DY5sO+ofks7G+ujAlXykW7GDKSc7r1LZ0L6ry9YJHEINV4AmA3aVap5z5vzFmnxIUvbPPdS68yQ==}
+  '@adbls/api-types@2.2.0':
+    resolution: {integrity: sha512-0mSlXTYDUBJKljIIsdOWHXnDeuw4FxU0TXHerDhFeF9Y+Y45OHCJLIsfjOq+HmSWzgKu8iLTRD45jOPFTZnEoA==}
     peerDependencies:
       zod: ^4.1.12
 
@@ -707,7 +707,7 @@ packages:
 
 snapshots:
 
-  '@adbls/api-types@1.9.35(zod@4.4.3)':
+  '@adbls/api-types@2.2.0(zod@4.4.3)':
     dependencies:
       zod: 4.4.3
 

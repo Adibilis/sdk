@@ -1,4 +1,5 @@
 import type {
+    BookingPlace,
     ShopProductAttributeResponse,
     ShopProductBookingResponse,
     ShopProductImageResponse,
@@ -8,6 +9,7 @@ import type {
 } from '@adbls/api-types';
 import type { AdibilisClient } from '../client/api-client.js';
 import { customerSessionInit } from '../customer/session-header.js';
+import type { Holds } from '../customer/types.js';
 
 export interface ShopProductReadOptions {
     /**
@@ -19,6 +21,7 @@ export interface ShopProductReadOptions {
 }
 
 export type {
+    BookingPlace,
     ShopProductAttributeResponse,
     ShopProductBookingResponse,
     ShopProductImageResponse,
@@ -26,6 +29,9 @@ export type {
     ShopProductResponse,
     ShopRoomResponse,
 };
+
+/** An online course has no room: `room` stays optional so a site checks `place` before it reads one. */
+type RoomIsOptional = Holds<undefined extends ShopProductBookingResponse['room'] ? true : false>;
 
 /** The name this SDK exported the shop price under before core named it `ShopProductPriceResponse`. */
 export type ProductPriceResponse = ShopProductPriceResponse;

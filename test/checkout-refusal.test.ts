@@ -27,6 +27,8 @@ describe('checkoutRefusalOf', () => {
         ['a class date past its booking deadline', refusal(409, { BOOKING_CLOSED: ['7', '2026-11-05T16:00:00Z'] }), { code: 'BOOKING_CLOSED', productId: 7, startAt: '2026-11-05T16:00:00Z' }],
         ['a full class date', refusal(409, { BOOKING_FULL: ['7', '2026-11-05T16:00:00Z'] }), { code: 'BOOKING_FULL', productId: 7, startAt: '2026-11-05T16:00:00Z' }],
         ['a full class date without details', refusal(409, { BOOKING_FULL: [] }), { code: 'BOOKING_FULL', productId: null, startAt: null }],
+        ['an online course in a mixed cart', refusal(409, { ORDER_ONLINE_COURSE_CART: ['12'] }), { code: 'ORDER_ONLINE_COURSE_CART', productId: 12 }],
+        ['an online course in a cart without details', refusal(409, { ORDER_ONLINE_COURSE_CART: [] }), { code: 'ORDER_ONLINE_COURSE_CART', productId: null }],
         ['a checkout that lost a race', refusal(409, { CHECKOUT_CONFLICT: [] }), { code: 'CHECKOUT_CONFLICT' }],
     ])('reads %s', (_name, error, expected) => {
         expect(checkoutRefusalOf(error)).toEqual(expected);
@@ -41,6 +43,7 @@ describe('checkoutRefusalOf', () => {
         ['an unknown key', refusal(409, { SOMETHING_ELSE: [] })],
         ['a full class date on another status', refusal(400, { BOOKING_FULL: ['7', '2026-11-05T16:00:00Z'] })],
         ['a checkout conflict on another status', refusal(400, { CHECKOUT_CONFLICT: [] })],
+        ['an online course cart on another status', refusal(400, { ORDER_ONLINE_COURSE_CART: ['12'] })],
         ['a 429 without the key', refusal(429, { SOMETHING_ELSE: [] })],
         ['another status', refusal(500, { CHECKOUT_EXPIRED: [] })],
         ['a body without errorList', new AdibilisApiError(409, 'conflict', '/p')],

@@ -63,6 +63,15 @@ describe('startCheckout', () => {
         expect(client.post.mock.calls[0][1]).toMatchObject({ order: { billingPerson: { language: 'FR' } } });
     });
 
+    it('sends the customer fields as they are', async () => {
+        const client = { get: vi.fn(), post: vi.fn().mockResolvedValue(checkoutResponse) };
+        const billingPerson = { ...order.billingPerson, fields: { profession: 'Dentist' } };
+
+        await startCheckout(client, { order: { ...order, billingPerson }, returnUrl: 'https://shop.example/checkout/return' });
+
+        expect(client.post.mock.calls[0][1]).toMatchObject({ order: { billingPerson: { fields: { profession: 'Dentist' } } } });
+    });
+
     it('posts the validated request to the checkout endpoint', async () => {
         const client = { get: vi.fn(), post: vi.fn().mockResolvedValue(checkoutResponse) };
 
@@ -164,6 +173,15 @@ describe('previewCheckout', () => {
             returnUrl: 'https://shop.example/r',
             preview: true,
         });
+    });
+
+    it('previews with the customer fields as they are', async () => {
+        const client = { get: vi.fn(), post: vi.fn().mockResolvedValue(preview) };
+        const billingPerson = { ...order.billingPerson, fields: { profession: 'Dentist' } };
+
+        await previewCheckout(client, { order: { ...order, billingPerson }, returnUrl: 'https://shop.example/r' });
+
+        expect(client.post.mock.calls[0][1]).toMatchObject({ order: { billingPerson: { fields: { profession: 'Dentist' } } } });
     });
 
     it('validates the payload before any request is made', async () => {

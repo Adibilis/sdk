@@ -17,12 +17,14 @@ export type { CheckoutOutcome } from './checkout/checkout-status.js';
 export { isHoliday } from './shop/holidays-client.js';
 export type { HolidayRange } from './shop/holidays-client.js';
 export type { BookingDate, BookingDateQuery } from './shop/booking-rules.js';
+export type { Trainer, TrainerEntry } from './shop/trainer-client.js';
 export type { PickupSite } from './shop/pickup-site-client.js';
 export { priceIn, shopImageUrl, vatNoteOf } from './shop/product-image.js';
 export type { VatNote } from './shop/product-image.js';
 export { isValidOpenPrice, openPriceDiscount, openPriceSteps, shopPriceView } from './shop/price-view.js';
 export type { OpenPriceDiscount, OpenPriceRange, ShopPriceDiscountInput, ShopPriceInput, ShopPriceView } from './shop/price-view.js';
 export type {
+    BookingPlace,
     ProductPriceResponse,
     ShopProductAttributeResponse,
     ShopProductBookingResponse,
@@ -45,8 +47,8 @@ export type {
 } from '@adbls/api-types';
 
 export type { DiscountCodeRefusal, DiscountDuration } from '@adbls/api-types';
-export { SalutationModel } from '@adbls/api-types/types/dto/enums/Salutation';
-export type { Salutation } from '@adbls/api-types/types/dto/enums/Salutation';
+export { SalutationModel } from '@adbls/api-types/types/core/relation/dto/enums/Salutation';
+export type { Salutation } from '@adbls/api-types/types/core/relation/dto/enums/Salutation';
 export { confirmMethodOf, isDynamicEntry } from './subscription/types.js';
 export type {
     BillingInterval,

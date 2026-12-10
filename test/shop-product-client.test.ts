@@ -41,6 +41,7 @@ describe('fetchShopProducts', () => {
     it('passes the booking of a class and the text attributes through untouched', async () => {
         const booking = {
             type: 'CLASS',
+            place: 'ON_SITE',
             durationMin: 60,
             maxParticipants: 12,
             highlights: ['Mats provided'],
@@ -51,6 +52,37 @@ describe('fetchShopProducts', () => {
         const [read] = await fetchShopProducts(client);
         expect(read?.booking).toEqual(booking);
         expect(read?.attributes).toEqual(attributes);
+    });
+
+    it('passes the course fields of an online and an on-site course through untouched', async () => {
+        const online = {
+            type: 'CLASS',
+            place: 'ONLINE',
+            durationMin: 90,
+            maxParticipants: 20,
+            highlights: ['Recording included'],
+            language: 'DE',
+            subtitle: 'Live via video call',
+            audience: 'Dentists',
+            trainerId: 4,
+        } as const satisfies ShopProductBookingResponse;
+        const onSite = {
+            type: 'CLASS',
+            place: 'ON_SITE',
+            durationMin: 60,
+            maxParticipants: 12,
+            highlights: ['Mats provided'],
+            trainerId: 4,
+            room: { id: 2, name: 'Studio 1' },
+        } as const satisfies ShopProductBookingResponse;
+        const { client } = clientRespondingWith(200, [
+            { ...product, booking: online },
+            { ...product, booking: onSite },
+        ]);
+        const [first, second] = await fetchShopProducts(client);
+        expect(first?.booking).toEqual(online);
+        expect(first?.booking?.room).toBeUndefined();
+        expect(second?.booking).toEqual(onSite);
     });
 
     it('passes the availability core reports through untouched', async () => {
