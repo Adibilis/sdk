@@ -16,6 +16,8 @@ const session = {
 const SESSION_COOKIE = `__Host-adbl_customer=${session.sessionToken}; Path=/; Expires=Wed, 18 Nov 2026 09:30:00 GMT; HttpOnly; Secure; SameSite=Lax`;
 const EMAIL_COOKIE = '__Host-adbl_customer_email=jane%40example.ch; Path=/; Expires=Wed, 18 Nov 2026 09:30:00 GMT; HttpOnly; Secure; SameSite=Lax';
 const HANDOFF_CLEARED = 'adbl_login=; Path=/api/account/session; Max-Age=0; Secure; HttpOnly; SameSite=Strict';
+const PENDING = 'adbl_login_email=jane%40example.ch; Path=/api/account/code; Max-Age=900; Secure; HttpOnly; SameSite=Strict';
+const PENDING_CLEARED = 'adbl_login_email=; Path=/api/account/code; Max-Age=0; Secure; HttpOnly; SameSite=Strict';
 const EXPIRED = [
     '__Host-adbl_customer=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax',
     '__Host-adbl_customer_email=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax',
@@ -80,6 +82,51 @@ describe('login', () => {
             visitorHeader
         );
         expectRedirect(response, '/account/login?sent=1&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([PENDING]);
+    });
+
+    it('requests the link for a cross-site post but parks no address', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(null);
+
+        const response = await routes.login(login(fields, { ...proxy, 'sec-fetch-site': 'cross-site' }));
+
+        expect(client.post).toHaveBeenCalledTimes(1);
+        expect(client.post.mock.calls[0][1]).toMatchObject({ email: 'jane@example.ch' });
+        expectRedirect(response, '/account/login?sent=1&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+    });
+
+    it('percent-encodes the parked address', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(null);
+
+        const response = await routes.login(login({ ...fields, email: 'jane+tag@example.ch' }, { ...proxy, 'sec-fetch-site': 'same-origin' }));
+
+        expect(response.headers.getSetCookie()).toEqual(['adbl_login_email=jane%2Btag%40example.ch; Path=/api/account/code; Max-Age=900; Secure; HttpOnly; SameSite=Strict']);
+    });
+
+    it("scopes the pending address cookie to the code route's path", async () => {
+        const { client, routes } = setup({ paths: { code: '/x/code' } });
+        client.post.mockResolvedValue(null);
+
+        const response = await routes.login(login(fields));
+
+        expect(response.headers.getSetCookie()).toEqual(['adbl_login_email=jane%40example.ch; Path=/x/code; Max-Age=900; Secure; HttpOnly; SameSite=Strict']);
+    });
+
+    it.each([
+        ['a refused address', { email: 'jane@' }, null],
+        ['a 429', {}, apiError(429, { TOO_MANY_REQUESTS: [] })],
+        ['an outage', {}, apiError(503)],
+    ])('sets no pending address cookie for %s', async (_name, override, error) => {
+        const { client, routes } = setup();
+        if (error === null) client.post.mockResolvedValue(null);
+        else client.post.mockRejectedValue(error);
+
+        const response = await routes.login(login({ ...fields, ...override }));
+
+        expect(response.headers.getSetCookie()).toEqual([]);
     });
 
     it("takes the site's language when the form's is none core knows", async () => {
@@ -291,7 +338,7 @@ describe('session', () => {
 
         expect(client.post).toHaveBeenCalledWith('/api/customer/session', { token: HANDOFF }, visitorHeader);
         expectRedirect(response, '/resource/12');
-        expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE, EMAIL_COOKIE, HANDOFF_CLEARED]);
+        expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE, EMAIL_COOKIE, HANDOFF_CLEARED, PENDING_CLEARED]);
     });
 
     it('goes to the signed-in page without a return path', async () => {
@@ -369,6 +416,170 @@ describe('session', () => {
     });
 });
 
+describe('code', () => {
+    const CODE = '042117';
+    const pending = `theme=dark; adbl_login_email=jane%40example.ch; adbl_login=${HANDOFF}`;
+    const exchange = (fields: Record<string, string> = { code: CODE }, cookie: string | null = pending, headers: Record<string, string> = {}) =>
+        post('/api/account/code', fields, { ...proxy, ...headers, ...(cookie === null ? {} : { cookie }) });
+
+    it('spends the code for the pending address, sets the session and email cookies, clears both handoffs and returns to the accepted path', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(session);
+
+        const response = await routes.code(exchange({ code: ' 042 117 ', next: '/resource/12' }, pending, { 'sec-fetch-site': 'same-origin' }));
+
+        expect(client.post).toHaveBeenCalledWith('/api/customer/session/code', { email: 'jane@example.ch', code: CODE }, visitorHeader);
+        expectRedirect(response, '/resource/12');
+        expect(response.headers.getSetCookie()).toEqual([SESSION_COOKIE, EMAIL_COOKIE, PENDING_CLEARED, HANDOFF_CLEARED]);
+    });
+
+    it('decodes the parked address before the exchange', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(session);
+
+        await routes.code(exchange({ code: CODE }, 'adbl_login_email=jane%2Btag%40example.ch'));
+
+        expect(client.post).toHaveBeenCalledWith('/api/customer/session/code', { email: 'jane+tag@example.ch', code: CODE }, visitorHeader);
+    });
+
+    it('goes to the signed-in page without a return path, and posts without fetch metadata', async () => {
+        const { client, routes } = setup();
+        client.post.mockResolvedValue(session);
+
+        expectRedirect(await routes.code(exchange()), '/account');
+    });
+
+    it.each(TAMPERED)('goes to the signed-in page for %s', async (_name, next) => {
+        const { client, routes } = setup({ acceptsReturnPath: () => true, paths: { signedIn: '/library' } });
+        client.post.mockResolvedValue(session);
+
+        expectRedirect(await routes.code(exchange({ code: CODE, next })), '/library');
+    });
+
+    it('drops a return path the site does not accept', async () => {
+        const accepted: string[] = [];
+        const { client, routes } = setup({ acceptsReturnPath: (path) => accepted.push(path) > 0 && path === '/resource/12' });
+        client.post.mockRejectedValue(apiError(401, { CUSTOMER_LOGIN_CODE_INVALID: [] }));
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12?x=1' }));
+
+        expect(accepted).toEqual(['/resource/12?x=1']);
+        expectRedirect(response, '/account/login?sent=1&error=CUSTOMER_LOGIN_CODE_INVALID');
+    });
+
+    it('reads the address cookie on the custom code path and uses the custom login and signed-in paths', async () => {
+        const { client, routes } = setup({ paths: { code: '/x/code', login: '/sign-in', signedIn: '/library' } });
+        client.post.mockRejectedValueOnce(apiError(429, { TOO_MANY_REQUESTS: [] })).mockResolvedValueOnce(session);
+
+        const refused = await routes.code(exchange());
+        const signedIn = await routes.code(exchange());
+
+        expectRedirect(refused, '/sign-in?sent=1&error=CODE_UNAVAILABLE');
+        expect(refused.headers.getSetCookie()).toEqual(['adbl_login_email=; Path=/x/code; Max-Age=0; Secure; HttpOnly; SameSite=Strict']);
+        expectRedirect(signedIn, '/library');
+    });
+
+    it.each(['cross-site', 'same-site'])('lets a %s POST change nothing and calls nothing in core', async (site) => {
+        const { factory, routes } = setup();
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12' }, pending, { 'sec-fetch-site': site }));
+
+        expect(factory).not.toHaveBeenCalled();
+        expectRedirect(response, '/account/login?sent=1&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+    });
+
+    it.each([
+        ['no pending address cookie', null],
+        ['a pending address that does not decode', 'adbl_login_email=jane%E0%A4%A@example.ch'],
+        ['a pending address over 254 characters', `adbl_login_email=${'a'.repeat(244)}%40example.ch`],
+        ['a pending address without an @', 'adbl_login_email=jane.example.ch'],
+        ['an empty pending address', 'adbl_login_email='],
+    ])('sends %s to the login page, clears the cookie and calls nothing in core', async (_name, cookie) => {
+        const { client, routes } = setup();
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12' }, cookie));
+
+        expect(client.post).not.toHaveBeenCalled();
+        expectRedirect(response, '/account/login?error=CUSTOMER_LOGIN_CODE_INVALID&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([PENDING_CLEARED]);
+    });
+
+    it('treats an address the SDK refuses locally as no pending address, even with a malformed code', async () => {
+        const { client, routes } = setup();
+
+        const response = await routes.code(exchange({ code: '12', next: '/resource/12' }, 'adbl_login_email=jane%40'));
+
+        expect(client.post).not.toHaveBeenCalled();
+        expectRedirect(response, '/account/login?error=CUSTOMER_LOGIN_CODE_INVALID&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([PENDING_CLEARED]);
+    });
+
+    it.each([
+        ['too short', { code: '12345' }],
+        ['not digits', { code: '12a456' }],
+        ['missing', {}],
+    ])('answers a code that is %s with the code notice, keeps the cookie and calls nothing in core', async (_name, fields) => {
+        const { client, routes } = setup();
+
+        const response = await routes.code(exchange({ ...fields, next: '/resource/12' }));
+
+        expect(client.post).not.toHaveBeenCalled();
+        expectRedirect(response, '/account/login?sent=1&error=CUSTOMER_LOGIN_CODE_INVALID&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+    });
+
+    it('answers a code core refuses with the code notice and keeps the cookie for another try', async () => {
+        const { client, log, routes } = setup();
+        client.post.mockRejectedValue(apiError(401, { CUSTOMER_LOGIN_CODE_INVALID: [] }));
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12' }));
+
+        expectRedirect(response, '/account/login?sent=1&error=CUSTOMER_LOGIN_CODE_INVALID&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(log).not.toHaveBeenCalled();
+    });
+
+    it('answers a 429 with CODE_UNAVAILABLE and clears the cookie', async () => {
+        const { client, log, routes } = setup();
+        client.post.mockRejectedValue(apiError(429, { TOO_MANY_REQUESTS: [] }));
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12' }));
+
+        expectRedirect(response, '/account/login?sent=1&error=CODE_UNAVAILABLE&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([PENDING_CLEARED]);
+        expect(log).not.toHaveBeenCalled();
+    });
+
+    it('reads a 401 without a session code as a wrong WEBSITE key, not a wrong code', async () => {
+        const { client, log, routes } = setup();
+        client.post.mockRejectedValue(apiError(401));
+
+        const response = await routes.code(exchange());
+
+        expectRedirect(response, '/account/login?sent=1&error=SIGN_IN_UNAVAILABLE');
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls[0][0]).toContain('check the WEBSITE key');
+    });
+
+    it.each([
+        ['an outage', apiError(503)],
+        ['sign-in switched off in core', apiError(404, { CUSTOMER_SIGN_IN_DISABLED: [] })],
+        ['a network error', new TypeError('fetch failed')],
+    ])('answers SIGN_IN_UNAVAILABLE for %s, keeps the cookie and logs it', async (_name, error) => {
+        const { client, log, routes } = setup();
+        client.post.mockRejectedValue(error);
+
+        const response = await routes.code(exchange({ code: CODE, next: '/resource/12' }));
+
+        expectRedirect(response, '/account/login?sent=1&error=SIGN_IN_UNAVAILABLE&next=%2Fresource%2F12');
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log.mock.calls[0][0]).toContain('code exchange failed');
+    });
+});
+
 describe('logout', () => {
     const logout = (headers: Record<string, string>) =>
         post('/api/account/logout', '', { ...proxy, cookie: `__Host-adbl_customer=${session.sessionToken}`, ...headers });
@@ -386,7 +597,7 @@ describe('logout', () => {
         expect(client.delete.mock.calls[0][0]).toBe('/api/customer/session');
         expect(client.delete.mock.calls[0][1].headers).toMatchObject({ 'X-Customer-Session': session.sessionToken, 'X-Shop-Client-Ip': '203.0.113.7' });
         expectRedirect(response, '/account/logout');
-        expect(response.headers.getSetCookie()).toEqual(EXPIRED);
+        expect(response.headers.getSetCookie()).toEqual([...EXPIRED, PENDING_CLEARED]);
     });
 
     it('logs and ignores a refused logout, and still expires both cookies', async () => {
@@ -396,7 +607,7 @@ describe('logout', () => {
         const response = await routes.logout(logout({ 'sec-fetch-site': 'same-origin' }));
 
         expectRedirect(response, '/bye');
-        expect(response.headers.getSetCookie()).toEqual(EXPIRED);
+        expect(response.headers.getSetCookie()).toEqual([...EXPIRED, PENDING_CLEARED]);
         expect(log).toHaveBeenCalledTimes(1);
         expect(log.mock.calls[0][0]).toContain('CUSTOMER_SIGN_IN_DISABLED');
     });
@@ -409,7 +620,7 @@ describe('logout', () => {
         expect(factory).not.toHaveBeenCalled();
         expect(client.delete).not.toHaveBeenCalled();
         expectRedirect(response, '/account/logout');
-        expect(response.headers.getSetCookie()).toEqual(EXPIRED);
+        expect(response.headers.getSetCookie()).toEqual([...EXPIRED, PENDING_CLEARED]);
     });
 
     it.each(['cross-site', 'same-site'])('lets a %s POST change nothing', async (site) => {
@@ -468,6 +679,18 @@ describe('a site with sign-in switched off', () => {
         }
         expect(factory).not.toHaveBeenCalled();
     });
+
+    it('answers 404 with an empty body on the code handler', async () => {
+        const { factory, routes } = setup({ enabled: () => false });
+
+        const response = await routes.code(post('/api/account/code', { code: '042117' }, { cookie: 'adbl_login_email=jane%40example.ch' }));
+
+        expect(response.status).toBe(404);
+        expect(await response.text()).toBe('');
+        expect(response.headers.get('cache-control')).toBe('private, no-store');
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(factory).not.toHaveBeenCalled();
+    });
 });
 
 describe('the log', () => {
@@ -487,6 +710,21 @@ describe('the log', () => {
             expect(message).not.toContain('jane@example.ch');
             expect(message).not.toContain(HANDOFF);
             expect(message).not.toContain(session.sessionToken);
+        }
+    });
+
+    it('never carries the code or the address of a failed code exchange', async () => {
+        const { client, log, routes } = setup();
+        const failures = [apiError(404, { CUSTOMER_SIGN_IN_DISABLED: [] }), apiError(401), apiError(503), new TypeError('fetch failed')];
+        for (const failure of failures) {
+            client.post.mockRejectedValueOnce(failure);
+            await routes.code(post('/api/account/code', { code: '042117' }, { ...proxy, cookie: 'adbl_login_email=jane%40example.ch' }));
+        }
+
+        expect(log.mock.calls.length).toBe(failures.length);
+        for (const [message] of log.mock.calls) {
+            expect(message).not.toContain('042117');
+            expect(message).not.toContain('jane');
         }
     });
 });

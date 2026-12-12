@@ -1,8 +1,8 @@
 import type { AdibilisClient } from '../client/api-client.js';
 import { shopCallHeaders } from '../subscription/checkout-client.js';
 import type { ShopCallOptions } from '../subscription/checkout-client.js';
-import { CustomerLoginLinkRequestModel, CustomerSessionRequestModel } from '../subscription/wire.js';
-import type { CustomerLoginPurpose, CustomerSessionResponse } from '../subscription/wire.js';
+import { CustomerCodeSessionRequestModel, CustomerLoginLinkRequestModel, CustomerSessionRequestModel } from '../subscription/wire.js';
+import type { CustomerLoginPurpose, CustomerProfileResponse, CustomerSessionResponse } from '../subscription/wire.js';
 import { languageOf } from './language.js';
 import type { CustomerProfile } from './types.js';
 
@@ -46,7 +46,7 @@ export const CUSTOMER_EMAIL_COOKIE = '__Host-adbl_customer_email';
 const MAX_EMAIL_COOKIE_LENGTH = 255;
 const EMAIL_SHAPE = /^[^\s<>"\\\u0000-\u001f\u007f�]+@[^\s<>"\\\u0000-\u001f\u007f�]+$/;
 
-function percentDecoded(value: string | undefined): string | undefined {
+export function percentDecoded(value: string | undefined): string | undefined {
     if (value === undefined) return undefined;
     try {
         return decodeURIComponent(value);
@@ -98,6 +98,8 @@ export interface CustomerSignIn {
     expiresAt: string;
     /** Set it on the response, then redirect. It is the session — never send it anywhere else. */
     cookie: CustomerSessionCookie;
+    /** The "signed in as" cookie, expiring with the session: set it next to `cookie`, as the sign-in routes do. Display only. */
+    emailCookie: SignInCookie;
 }
 
 function isWebUrl(value: string): boolean {
@@ -154,9 +156,10 @@ export function expiredSignInCookies(): SignInCookie[] {
 }
 
 /**
- * Asks core to mail the customer a one-time sign-in link to `returnUrl?token=…`, valid 15 minutes. Core answers **202** for every
- * address — a customer's, a stranger's, a staff member's — so the page always says "check your inbox" and never reveals who is
- * a customer. Only a customer with a paid order or subscription gets a mail; a new link replaces the unused older ones.
+ * Asks core to mail the customer a one-time sign-in link to `returnUrl?token=…` and, from a core with the sign-in code on, a
+ * 6-digit code (`exchangeLoginCode`), both valid 15 minutes. Core answers **202** for every address — a customer's, a
+ * stranger's, a staff member's — so the page always says "check your inbox" and never reveals who is a customer. Only a customer
+ * with a paid order or subscription gets a mail; a new link replaces the unused older ones.
  *
  * Refused: 400 `SHOP_ORIGIN_NOT_ALLOWED` (`returnUrl` outside core's allowed shop origins — a setup error), 429 beyond 5 links per
  * visitor a minute (or 120 per shop server; 5 an hour per address are dropped silently), 404 `SHOP_MODULE_DISABLED`. With the
@@ -175,6 +178,27 @@ export async function requestLoginLink(client: AdibilisClient, request: Customer
     await client.post<null>('/api/customer/login-link', payload, { headers });
 }
 
+export function profileOf(response: CustomerProfileResponse): CustomerProfile {
+    return {
+        firstname: response.firstname ?? null,
+        lastname: response.lastname ?? null,
+        email: response.email,
+        salutation: response.salutation ?? null,
+        country: response.country ?? null,
+        fields: response.fields ?? {},
+    };
+}
+
+function signInOf(session: CustomerSessionResponse): CustomerSignIn {
+    const expires = new Date(session.expiresAt);
+    return {
+        customer: profileOf(session.customer),
+        expiresAt: session.expiresAt,
+        cookie: sessionCookie(session.sessionToken, expires),
+        emailCookie: customerEmailCookie(session.customer.email, expires),
+    };
+}
+
 /**
  * Turns the mailed token into a 30-day portal session and returns the cookie that carries it. The link works once: any later
  * exchange — a reload, a second click, the link opened again after a logout — is refused. Call this from a **POST** the continue
@@ -190,10 +214,25 @@ export async function exchangeLoginToken(client: AdibilisClient, token: string, 
     const headers = shopCallHeaders(options);
     const payload = CustomerSessionRequestModel.parse({ token: token.trim() });
     const session = await client.post<CustomerSessionResponse>('/api/customer/session', payload, { headers });
-    const { firstname, lastname, email } = session.customer;
-    return {
-        customer: { firstname: firstname ?? null, lastname: lastname ?? null, email },
-        expiresAt: session.expiresAt,
-        cookie: sessionCookie(session.sessionToken, new Date(session.expiresAt)),
-    };
+    return signInOf(session);
+}
+
+/**
+ * Turns the code the customer read in the mail (six digits) into a 30-day portal session, like `exchangeLoginToken`. The address
+ * is trimmed and every whitespace character is removed from the code, so ` 042 117 ` posts `042117`; a code that is then not six
+ * digits, or an address that is no e-mail, throws a `ZodError` before any request. Call it from a **POST** your sign-in page sends.
+ *
+ * 401 `CUSTOMER_LOGIN_CODE_INVALID` for a wrong, expired or spent code, an unknown address, and for up to an hour also for the
+ * right code after repeated misses (`customerRefusalOf`): say the code is wrong or no longer valid. The link in the latest
+ * mail still works unless that mail's code or link was already used, this was its fifth wrong code (it spends the code and the
+ * link), or it has expired: offer a new mail.
+ * 404 `CUSTOMER_SIGN_IN_DISABLED` once core's shop and resources modules are both off.
+ * 429 `TOO_MANY_REQUESTS`: no code can be taken right now; send the customer to the link in the mail or offer a new mail
+ * instead of retrying.
+ */
+export async function exchangeLoginCode(client: AdibilisClient, request: { email: string; code: string }, options: ShopCallOptions): Promise<CustomerSignIn> {
+    const headers = shopCallHeaders(options);
+    const payload = CustomerCodeSessionRequestModel.parse({ email: request.email.trim(), code: request.code.replace(/\s/g, '') });
+    const session = await client.post<CustomerSessionResponse>('/api/customer/session/code', payload, { headers });
+    return signInOf(session);
 }

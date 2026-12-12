@@ -180,6 +180,30 @@ describe('reads', () => {
     });
 });
 
+describe('profile', () => {
+    it('reads the session with the session header and no caching, and maps absent values', async () => {
+        const { client, customer } = signedIn();
+        client.get.mockResolvedValue({ email: 'jane@example.com', firstname: null, salutation: 'MS', country: 'CH', fields: { shirtSize: 'M' } });
+
+        await expect(customer.profile()).resolves.toEqual({
+            firstname: null,
+            lastname: null,
+            email: 'jane@example.com',
+            salutation: 'MS',
+            country: 'CH',
+            fields: { shirtSize: 'M' },
+        });
+        expect(client.get).toHaveBeenCalledWith('/api/customer/session', callHeaders);
+    });
+
+    it('reads an answer without fields as {}', async () => {
+        const { client, customer } = signedIn();
+        client.get.mockResolvedValue({ email: 'jane@example.com' });
+
+        await expect(customer.profile()).resolves.toMatchObject({ fields: {}, salutation: null, country: null });
+    });
+});
+
 describe('logout', () => {
     it('revokes the session in core', async () => {
         const { client, customer } = signedIn();

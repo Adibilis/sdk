@@ -13,8 +13,8 @@ import {
     CustomerPlanChangeRequestModel,
     CustomerScheduleRequestModel,
 } from '../subscription/wire.js';
-import type { CustomerDeliveryPersonRequest, SchedulePattern } from '../subscription/wire.js';
-import { customerSessionFromCookies } from './session.js';
+import type { CustomerDeliveryPersonRequest, CustomerProfileResponse, SchedulePattern } from '../subscription/wire.js';
+import { customerSessionFromCookies, profileOf } from './session.js';
 import { SESSION_HEADER } from './session-header.js';
 import type { CookieReader } from './session.js';
 import { AdibilisApiError } from '../client/errors.js';
@@ -24,6 +24,7 @@ import type {
     CustomerPage,
     CustomerPaymentMethodSetup,
     CustomerPaymentMethodUpdate,
+    CustomerProfile,
     CustomerSubscription,
     CustomerSubscriptionDetail,
     CustomerTransaction,
@@ -229,6 +230,16 @@ export class CustomerClient {
 
     #init(): { headers: Record<string, string>; cache: 'no-store' } {
         return { headers: { ...shopCallHeaders(this.#options), [SESSION_HEADER]: this.#sessionToken }, cache: 'no-store' };
+    }
+
+    /**
+     * The signed-in customer's own details: name, e-mail, salutation, country and field values (`fields`, by technical name).
+     * Absent values are `null`, absent `fields` are `{}`. Use it to show or pre-fill the customer's data. 401
+     * `CUSTOMER_SESSION_INVALID` (sign in again), 404 `CUSTOMER_SIGN_IN_DISABLED`, 429 `TOO_MANY_REQUESTS`.
+     */
+    async profile(): Promise<CustomerProfile> {
+        const init = this.#init();
+        return profileOf(await this.#client.get<CustomerProfileResponse>('/api/customer/session', init));
     }
 
     /** The subscriptions the customer pays for, newest first; abandoned checkouts are not among them. */

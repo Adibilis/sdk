@@ -118,6 +118,7 @@ export {
     CUSTOMER_SESSION_COOKIE,
     customerEmailFromCookies,
     customerSessionFromCookies,
+    exchangeLoginCode,
     exchangeLoginToken,
     expiredCustomerSessionCookie,
     expiredSignInCookies,
@@ -125,6 +126,7 @@ export {
     requestLoginLink,
 } from './customer/session.js';
 export type { CustomerLoginLinkRequest, CustomerSessionCookie, CustomerSignIn, SignInCookie } from './customer/session.js';
+export { LOGIN_CODE_LENGTH } from './customer/login-code.js';
 export { signInRoutes } from './customer/sign-in-routes.js';
 export type { SignInPaths, SignInRoutes, SignInRoutesOptions } from './customer/sign-in-routes.js';
 export { clientIpOf, publicOrigin } from './request/request.js';

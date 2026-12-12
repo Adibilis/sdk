@@ -14,13 +14,19 @@ describe('signInNoticeOf', () => {
         expect(signInNoticeOf(value)).toBeNull();
     });
 
-    it('lists the five codes', () => {
+    it.each(['CUSTOMER_LOGIN_CODE_INVALID', 'CODE_UNAVAILABLE'])('answers the code step\'s %s', (notice) => {
+        expect(signInNoticeOf(notice)).toBe(notice);
+    });
+
+    it('lists the seven codes', () => {
         expect(SIGN_IN_NOTICES).toEqual([
             'EMAIL_INVALID',
             'TOO_MANY_REQUESTS',
             'CUSTOMER_LOGIN_TOKEN_INVALID',
             'CUSTOMER_SESSION_INVALID',
             'SIGN_IN_UNAVAILABLE',
+            'CUSTOMER_LOGIN_CODE_INVALID',
+            'CODE_UNAVAILABLE',
         ]);
     });
 });

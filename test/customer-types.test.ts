@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { LOGIN_CODE_LENGTH } from '../src/customer/login-code';
 import type { CustomerSubscription, CustomerSubscriptionDetail, CustomerSubscriptionDiscount } from '../src/customer/types';
 import {
+    CustomerCodeSessionRequestModel,
     CustomerConfigurationRequestModel,
     CustomerDeliveryPersonChangeRequestModel,
     CustomerLoginLinkRequestModel,
@@ -58,5 +60,15 @@ describe('the portal discount', () => {
 
         expect(row.discount?.months).toBe(3);
         expect(detail.discount).toBeNull();
+    });
+});
+
+describe('the sign-in code request model (copy of core generator output)', () => {
+    it.each([
+        [LOGIN_CODE_LENGTH, true],
+        [LOGIN_CODE_LENGTH - 1, false],
+        [LOGIN_CODE_LENGTH + 1, false],
+    ])('a code of %i digits is accepted: %s', (digits, accepted) => {
+        expect(CustomerCodeSessionRequestModel.safeParse({ email: 'jane@example.com', code: '1'.repeat(digits) }).success).toBe(accepted);
     });
 });
